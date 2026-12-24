@@ -3,6 +3,8 @@ import { decodeLedgerSnapshot,decodeLedgerJson } from '../ledger/mysql-snapshot.
 import { PERMISSION_IDS } from '../shared/identity.js';
 import { POLICY_ATTRIBUTE_IDS } from '../ledger/command-policy.js';
 import { total,outstanding } from '../sales.js';
+import { orderPaymentCredit } from '../financial-adjustments.js';
+import { BusinessRejection } from '../shared/business-error.js';
 export function checkRecoveryInvariants(data,manifest) {
  const blockers=[],add=code=>blockers.push({code});
  const accounts=rowsOf(data,'auth_accounts'),accountIds=new Set(accounts.map(r=>r.principal_id));
@@ -29,9 +31,16 @@ export function checkRecoveryInvariants(data,manifest) {
   for(const room of state.rooms){if(room.order){if(!ids.has(room.order)||busy.has(room.order))add('RECOVERY_ROOM_REFERENCE');busy.add(room.order);}}
   for(const order of state.orders){
    if(order.status===String.fromCodePoint(0x8425,0x4e1a,0x4e2d)&&order.kind!=='retail'&&!state.rooms.some(r=>r.id===order.room&&r.order===order.id))add('RECOVERY_ROOM_EXCLUSIVITY');
-   if(order.status===String.fromCodePoint(0x5df2,0x7ed3,0x8d26)&&outstanding(order)!==0)add('RECOVERY_SETTLED_BALANCE');
-   let paid=0;for(const p of order.payments??[]){payments++;paid+=p.amount;if(!Number.isSafeInteger(p.amount)||p.amount<0)add('RECOVERY_PAYMENT_AMOUNT');if(p.paymentId){if(paymentIds.has(p.paymentId)||!p.occurredAt||!p.recordedByPrincipalId)add('RECOVERY_PAYMENT_IDENTITY');paymentIds.add(p.paymentId);}}
-   if(!Number.isSafeInteger(total(order))||paid>total(order))add('RECOVERY_PAYMENT_TOTAL');
+   for(const p of order.payments??[]){payments++;if(!Number.isSafeInteger(p.amount)||p.amount<0)add('RECOVERY_PAYMENT_AMOUNT');if(p.paymentId){if(paymentIds.has(p.paymentId)||!p.occurredAt||!p.recordedByPrincipalId)add('RECOVERY_PAYMENT_IDENTITY');paymentIds.add(p.paymentId);}}
+   try {
+    // Billing credit subtracts validated reversals, not refunds (same as outstanding).
+    const paid=orderPaymentCredit(order);
+    if(order.status===String.fromCodePoint(0x5df2,0x7ed3,0x8d26)&&outstanding(order)!==0)add('RECOVERY_SETTLED_BALANCE');
+    if(!Number.isSafeInteger(total(order))||paid<0||paid>total(order))add('RECOVERY_PAYMENT_TOTAL');
+   }catch(error){
+    if(!(error instanceof BusinessRejection))throw error;
+    add('RECOVERY_PAYMENT_TOTAL');
+   }
    if(order.deviceControl?.mode==='required'&&!workflows.some(w=>w.ledger_id===h.ledger_id&&w.workflow_id===order.deviceWorkflowId&&w.order_id===order.id))add('RECOVERY_ORDER_WORKFLOW');
   }
   for(const stock of [...Object.values(state.inventory),...Object.values(state.consumables)])if(stock.count!==null&&(!Number.isSafeInteger(stock.count)||stock.count<0))add('RECOVERY_INVENTORY_COUNT');

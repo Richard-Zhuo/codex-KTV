@@ -6,32 +6,27 @@ import { join, dirname, resolve, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { protectActivationPath } from '../production/activation-receipt.js';
-import { windowsDirectoryAcl } from '../production/wecom-smoke-config.js';
-async function protectTestParent(path) {
-  if (process.platform === 'win32') await protectActivationPath(path, (await windowsDirectoryAcl(path)).current, true);
-}
+import { symlink } from 'node:fs/promises';
 import { canonical, digest, schemaSpec, verifyArtifact, durableWrite } from './format.js';
 import { encryptArtifact, withDecryptedArtifact } from './encryption.js';
 
 const keyId = 'synthetic-portable-key-v1';
 const files = ['manifest.json', 'data.json', 'manifest.sha256'];
-async function fixture(work) {
+async function fixture(work,environment='test') {
   const root = await mkdtemp(join(tmpdir(), 'ktv-b4-unit-'));
   const key = randomBytes(32), marker = 'SYNTHETIC-PRIVATE-' + randomUUID();
   const provider = { async resolve(request) { return request.keyId === keyId ? { keyId, key } : null; } };
   try {
-    await protectTestParent(root);
     const directory = join(root, 'source'); await mkdir(directory);
     const spec = await schemaSpec(), tables = Object.fromEntries(spec.tables.map(name => [name, { columns: ['synthetic'], rows: [] }]));
     const stateChecksum = digest(marker);
     tables.ledger_heads = { columns: ['ledger_id', 'revision', 'state_checksum', 'state_json'], rows: [['synthetic-ledger', 7, stateChecksum, marker]] };
-    tables.production_bootstrap_events = { columns: ['store_id', 'ledger_id', 'environment'], rows: [['synthetic-store', 'synthetic-ledger', 'test']] };
+    tables.production_bootstrap_events = { columns: ['store_id', 'ledger_id', 'environment'], rows: [['synthetic-store', 'synthetic-ledger', environment]] };
     const data = Buffer.from(canonical({ backupFormatVersion: 1, tables }));
     const manifest = Buffer.from(canonical({ backupFormatVersion: 1, backupId: randomUUID(), createdAt: '2026-10-20T12:00:00.000000Z',
       engine: 'InnoDB', mysqlVersion: '8.4.11', schema: spec.manifest, migrationVersion: Object.keys(spec.manifest.migrations).at(-1),
       storeId: 'synthetic-store', ledgerId: 'synthetic-ledger', applicationCommit: '4f2bf25a7d13088069a006559f33f749d95e7108',
-      source: { environment: 'test', database: 'synthetic_test', serverUuid: randomUUID() },
+      source: { environment, database: 'synthetic_test', serverUuid: randomUUID() },
       ledgerHeads: [{ ledgerId: 'synthetic-ledger', revision: 7, checksum: stateChecksum }], dataBytes: data.length, dataChecksum: digest(data) }));
     const expectedChecksum = digest(manifest), bytes = [manifest, data, Buffer.from(expectedChecksum + '\n')];
     for (let i = 0; i < files.length; i++) await durableWrite(join(directory, files[i]), bytes[i]);
@@ -55,7 +50,7 @@ async function rejected(f, envelope, options = {}, code) {
   let called = false;
   await assert.rejects(withDecryptedArtifact({ ...f.open, envelope, ...options }, () => { called = true; }), error => {
     assert.match(error.code, /^B4_[A-Z0-9_]+$/); assert.equal(error.message, error.code);
-    assert.equal(error.cause, undefined); assert.ok(!error.message.includes(f.marker));
+    assert.ok(!JSON.stringify(error).includes(f.marker)); assert.ok(!error.message.includes(f.marker));
     if (code) assert.equal(error.code, code); return true;
   });
   assert.equal(called, false);
@@ -163,17 +158,17 @@ test('B4-A: malformed source is refused before key resolution; unencrypted forma
   await assert.rejects(verifyArtifact(f.directory, f.identity), { code: 'BACKUP_CHECKSUM_MISMATCH' });
 }));
 
-test('B4-A: provider and consumer failures expose fixed codes only, never success or sensitive causes', async () => fixture(async f => {
+test('B4-A: provider and consumer causes stay internal and never appear in serialized errors', async () => fixture(async f => {
   const secretError = () => { throw new Error(f.marker + f.key.toString('hex')); };
-  await assert.rejects(encryptArtifact({ ...f.seal, keyProvider: { resolve: secretError } }), error => error.code === 'B4_KEY_UNAVAILABLE' && error.message === error.code && !error.cause);
+  await assert.rejects(encryptArtifact({ ...f.seal, keyProvider: { resolve: secretError } }), error => error.code === 'B4_KEY_UNAVAILABLE' && error.message === error.code && error.cause.message.includes(f.marker) && !JSON.stringify(error).includes(f.marker));
   const envelope = await encryptArtifact(f.seal);
   await rejected(f, envelope, { keyProvider: { resolve: secretError } }, 'B4_KEY_UNAVAILABLE');
-  await assert.rejects(withDecryptedArtifact({ ...f.open, envelope }, secretError), error => error.code === 'B4_CONSUMER_FAILED' && error.message === error.code && !error.cause);
+  await assert.rejects(withDecryptedArtifact({ ...f.open, envelope }, secretError), error => error.code === 'B4_CONSUMER_FAILED' && error.message === error.code && error.cause.message.includes(f.marker) && !JSON.stringify(error).includes(f.marker));
   assert.deepEqual((await readdir(f.root)).filter(name => name.startsWith('b4-auth-')), []);
 }));
 
 test('B4-A: independent process/environment decrypts a transported file with the same authorized key, without host-bound secrets', async () => fixture(async f => {
-  const envelope = await encryptArtifact(f.seal), other = join(f.root, 'other-server'); await mkdir(other); await protectTestParent(other);
+  const envelope = await encryptArtifact(f.seal), other = join(f.root, 'other-server'); await mkdir(other);
   const transported = join(other, 'transported.b4'); await durableWrite(transported, envelope);
   const childSource = "import {withDecryptedArtifact} from " + JSON.stringify(new URL('./encryption.js', import.meta.url).href) + ";import {readFile} from 'node:fs/promises';let input='';for await(const c of process.stdin)input+=c;let key;try{const p=JSON.parse(input);key=Buffer.from(p.key,'base64');const result=await withDecryptedArtifact({...p.identity,envelope:await readFile(p.file),expectedKeyId:p.keyId,temporaryParent:p.parent,keyProvider:{resolve:()=>({keyId:p.keyId,key})}},async value=>({code:'SYNTHETIC_OTHER_SERVER_VERIFIED',checksum:value.checksum}));process.stdout.write(JSON.stringify(result));}catch{process.stderr.write('SYNTHETIC_CHILD_FAILED');process.exitCode=1;}finally{key?.fill(0);}";
   const child = spawn(process.execPath, ['--input-type=module', '-e', childSource], { cwd: other, windowsHide: true,
@@ -226,11 +221,129 @@ test('B4-A: cleanup failure cannot return a false success or delete an unexpecte
 }));
 
 
-test('B4-A: an unprotected caller staging parent is refused without leaving plaintext', async () => fixture(async f => {
-  const parent = join(f.root, 'unprotected-parent'); await mkdir(parent);
-  if (process.platform !== 'win32') {
-    const { chmod } = await import('node:fs/promises'); await chmod(parent, 0o777);
-  }
+test('B4-A: reject redirected Windows staging or public POSIX parent before releasing plaintext', async () => fixture(async f => {
+  const parent = join(f.root, 'unprotected-parent'), real=join(f.root,'private');
+  await mkdir(real,{mode:0o700});
+  if(process.platform==='win32')await symlink(real,parent,'junction');
+  else await mkdir(parent,{mode:0o755});
   await rejected(f, await encryptArtifact(f.seal), { temporaryParent: parent }, 'B4_STAGE_FAILED');
   assert.deepEqual(await readdir(parent), []);
 }));
+
+test('consumer failure remains primary even if the borrowed directory is moved',async()=>fixture(async f=>{
+  const envelope=await encryptArtifact(f.seal);
+  await assert.rejects(withDecryptedArtifact({...f.open,envelope},async({directory})=>{
+    await rename(directory,join(f.root,'held'));
+    throw Object.assign(Error(f.marker),{code:'RESTORE_FAILED'});
+  }),e=>e.code==='RESTORE_FAILED'&&e.cleanupError.code==='B4_CLEANUP_FAILED'&&
+    e.plaintextCleanup==='FAILED'&&!JSON.stringify(e).includes(f.marker));
+}));
+
+test('production encrypted CLI: raw/hex key, authenticated format, strict TLS, SQL boundary, cleanup and redaction',async t=>fixture(async f=>{
+  const {getCACertificates}=await import('node:tls');
+  const {default:mysql}=await import('mysql2/promise');
+  const schema=await import('../production/schema.js');
+  t.mock.module('../production/schema.js',{exports:{...schema,validateSchema:async()=>{}}});
+  const {runBackupCli}=await import('./cli.js');
+  const {runRecoveryCli}=await import('../recovery/cli.js');
+  const target='jbhh_ktv_restore_private',serverUuid=randomUUID(), ca=getCACertificates('bundled')[0];
+  const keyFile=join(f.root,'restore.key'),encryptedFile=join(f.root,'sealed.b4'),config=join(f.root,'config.json');
+  const databaseUrl='mysql://operator:synthetic-password@localhost:3306/'+target;
+  const {storeId,ledgerId,expectedChecksum}=f.identity;
+  await writeFile(config,JSON.stringify({databaseUrl,environment:'production',storeId,ledgerId,serverUuid,
+    initiatedBy:'operator',restoreTls:{ca},keyId,keyFile,encryptedFile,temporaryParent:f.root}));
+  const envelope=await encryptArtifact(f.seal);
+  await writeFile(encryptedFile,envelope);
+  const args=['--config-file',config,'--checksum',expectedChecksum,'--confirm',[serverUuid,target,storeId,ledgerId,expectedChecksum].join('/')];
+  const argv=['restore','--restore-to-new-db',...args];
+  const events=[],logger={log:s=>events.push(s),error:s=>events.push(s)};
+  const {tables}=JSON.parse(f.bytes[1]);
+  let mode,commits=0,connections=0;
+  const keyBuffers=[];
+  const alloc=Buffer.alloc;
+  t.mock.method(Buffer,'alloc',function(size,...rest){
+    const b=alloc(size,...rest);
+    if((size===32||size===67)&&new Error().stack.includes('withRestoreInput'))keyBuffers.push(b);
+    return b;
+  });
+  t.mock.method(mysql,'createConnection',async options=>{
+    connections++;
+    assert.equal(options.ssl.rejectUnauthorized,true);
+    assert.equal(options.ssl.verifyIdentity,true);
+    assert.ok(options.ssl.ca.includes('BEGIN CERTIFICATE'));
+    if(mode==='driver'||mode==='replace'){
+      if(mode==='replace'){
+        await rename(keyFile,join(f.root,'retained'));
+        await writeFile(keyFile,'replacement');
+      }
+      throw Object.assign(Error(databaseUrl+' '+f.marker+' '+f.key.toString('hex')),{code:'ER_ACCESS_DENIED_ERROR',errno:1045});
+    }
+    return {
+      async query(sql){
+        if(typeof sql==='object')sql=sql.sql;
+        if(sql.startsWith('SELECT DATABASE()'))return [[{server_uuid:serverUuid,version:'8.4.11'}]];
+        if(sql.startsWith('SHOW GRANTS'))return [[{grant:'GRANT USAGE ON *.* TO user'}]];
+        if(sql.startsWith('CREATE DATABASE')){
+          assert.ok(sql.startsWith('CREATE DATABASE '+target+' '));
+          if(mode==='hidden')throw Object.assign(Error(f.marker),{code:'ER_DB_CREATE_EXISTS',errno:1007});
+        }
+        if(sql.startsWith('SELECT mode,'))return [[{mode:'VERIFYING',store_id:storeId,ledger_id:ledgerId,environment:'production'}]];
+        if(sql.startsWith('SELECT * FROM '))return [tables[sql.slice(14)].rows];
+        return [[]];
+      },
+      async execute(sql,values){
+        if(sql.startsWith('SELECT GET_LOCK'))return [[{acquired:1}]];
+        if(sql.startsWith('SELECT COLUMN_NAME'))return [tables[values[0]].columns.map(name=>({name}))];
+        return [[]];
+      },
+      async beginTransaction(){},async commit(){commits++;},async rollback(){},async end(){}
+    };
+  });
+  async function attempt(which,bytes,exit){
+    mode=which;
+    await writeFile(keyFile,bytes);
+    const start=keyBuffers.length;
+    const actual=mode==='inspect'?await runRecoveryCli(['inspect',...args],logger):
+      await runBackupCli(argv,{NODE_ENV:'production'},logger);
+    const line=events.pop();
+    for(const value of [databaseUrl,f.marker,f.key.toString('hex'),f.root,'synthetic-password'])assert.ok(!line.includes(value));
+    const report=JSON.parse(line);
+    assert.equal(actual,exit,report.code+' '+report.stage);
+    assert.equal(report.cleanup.keyBuffers,'ZEROED');
+    assert.ok(keyBuffers.length>=start+2);
+    for(const b of keyBuffers.slice(start))assert.ok(b.every(n=>n===0));
+    if(which!=='replace')await assert.rejects(stat(keyFile),{code:'ENOENT'});
+    assert.deepEqual((await readdir(f.root)).filter(name=>name.startsWith('b4-auth-')),[]);
+    return report;
+  }
+  for(const bytes of [f.key,Buffer.from(f.key.toString('hex')),Buffer.from(f.key.toString('hex')+'\n'),Buffer.from(f.key.toString('hex')+'\r\n')]){
+    const report=await attempt('ok',bytes,0);
+    assert.equal(report.mode,'VERIFYING');
+    assert.deepEqual(report.cleanup,{plaintext:'REMOVED',keyFile:'REMOVED',keyBuffers:'ZEROED'});
+  }
+  assert.equal(commits,4);
+  assert.equal((await attempt('bad',Buffer.alloc(33),1)).code,'RESTORE_KEY_FORMAT_INVALID');
+  assert.equal((await attempt('bad',Buffer.alloc(64,0x78),1)).code,'RESTORE_KEY_FORMAT_INVALID');
+  const hex=f.key.toString('hex');
+  for(const invalid of [' '+hex.slice(1),hex.slice(0,32)+' '+hex.slice(33),hex+'\n\n','\ufeff'+hex,hex+'\r']){
+    assert.equal((await attempt('bad',Buffer.from(invalid),1)).code,'RESTORE_KEY_FORMAT_INVALID');
+  }
+  assert.equal((await attempt('wrong',randomBytes(32),1)).code,'B4_AUTHENTICATION_FAILED');
+  assert.equal(connections,4);
+  const hidden=await attempt('hidden',f.key,1);
+  assert.equal(hidden.causeCode,'ER_DB_CREATE_EXISTS');
+  assert.equal(commits,4);
+  const inspect=await attempt('inspect',f.key,1);
+  assert.equal(inspect.ready,false,inspect.code);
+  assert.ok(inspect.blockers.length>0);
+  for(const which of ['driver','replace']){
+    const report=await attempt(which,f.key,1);
+    assert.equal(report.code,'RESTORE_FAILED');
+    assert.equal(report.causeCode,'ER_ACCESS_DENIED_ERROR');
+    assert.equal(report.errno,1045);
+    assert.equal(report.stage,'connect');
+    assert.equal(report.cleanup.plaintext,'REMOVED');
+    assert.equal(report.cleanup.keyFile,which==='replace'?'FAILED':'REMOVED');
+  }
+  assert.equal(await readFile(keyFile,'utf8'),'replacement');
+},'production'));

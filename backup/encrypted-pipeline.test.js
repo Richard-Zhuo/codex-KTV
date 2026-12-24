@@ -1,16 +1,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, readdir, writeFile, stat, rename, symlink, link, open } from 'node:fs/promises';
-import { join } from 'node:path';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, rm, mkdir, readFile, readdir, writeFile, stat, rename, symlink, link, open } from 'node:fs/promises';
+import { join, dirname, resolve, basename } from 'node:path';
+import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { backupEncryptionPolicy, createConfiguredBackup, runEncryptedBackup, inspectEncryptedBackupResidues } from './encrypted-pipeline.js';
 import { encryptArtifact, withDecryptedArtifact } from './encryption.js';
-import { canonical, durableWrite } from './format.js';
+import { canonical, durableWrite, digest } from './format.js';
 import { runBackupCli } from './cli.js';
-import { withPipelineFixture, createSyntheticFormat1 } from '../test-support/encrypted-pipeline-fixture.js';
+import { createSyntheticFormat1 } from '../test-support/encrypted-pipeline-fixture.js';
 
+// These synthetic tests need no Windows ACL subprocess. Production private roots
+// are provisioned separately; here the fixture owns each temporary root.
+async function withPipelineFixture(work){
+  const root=await mkdtemp(join(tmpdir(),'ktv-b4b-unit-')),key=randomBytes(32),keyId='synthetic-b4b-key';
+  try{
+    const staging=join(root,'staging'),published=join(root,'published');
+    for(const path of [staging,published])await mkdir(path,{mode:0o700});
+    const databaseUrl='mysql://synthetic@127.0.0.1:33313/jbhh_ktv_test';
+    const args={databaseUrl,environment:'test',storeId:'synthetic-store',ledgerId:'synthetic-ledger',serverUuid:randomUUID(),
+      applicationCommit:'702a9c454f42e0f6f4a09d99a23b9bbfcb8f4ff0',outputDirectory:join(published,'one-backup'),
+      env:{STAGE5E_RUN:'synthetic-only',NODE_ENV:'test',KTV_HTTP_ENV:'test',KTV_DEPLOYMENT_ENV:'test',LEDGER_MYSQL_TEST_URL:databaseUrl}};
+    const options={encryption:{enabled:true,keyId,stagingDirectory:staging},keyProvider:{resolve:()=>({keyId,key})}};
+    const ports={create:input=>createSyntheticFormat1(input)};
+    await work({root,key,keyId,staging,published,args,options,ports});
+  }finally{
+    key.fill(0);
+    assert.equal(dirname(resolve(root)),resolve(tmpdir()));
+    assert.ok(basename(root).startsWith('ktv-b4b-unit-'));
+    await rm(root,{recursive:true,force:true});
+  }
+}
 const run = f => runEncryptedBackup(f.args, f.options, f.ports);
 const failed = result => { assert.equal(result.complete, false); assert.notEqual(result.code, 'BACKUP_ENCRYPTED_VERIFIED'); };
 
@@ -29,8 +51,13 @@ test('B4-B omitted/disabled encryption preserves the original one-shot creation 
   assert.equal(calls, 2); assert.deepEqual(await readdir(f.staging), []);
 }));
 
-test('B4-B denies production, absent opt-in, wrong source selector and missing key with no fallback', async () => withPipelineFixture(async f => {
-  for (const changes of [{ environment: 'production' }, { env: { ...f.args.env, NODE_ENV: 'production' } },
+test('B4-B denies mixed environments, absent opt-in, wrong source selector and missing key with no fallback', async () => withPipelineFixture(async f => {
+  await assert.rejects(runEncryptedBackup({...f.args,environment:'production'},f.options,f.ports),{code:'BACKUP_ENCRYPTION_ENVIRONMENT_MISMATCH'});
+  await assert.rejects(runEncryptedBackup({...f.args,environment:'production',env:{NODE_ENV:'production'}},f.options,f.ports),{code:'BACKUP_TLS_REQUIRED'});
+  await assert.rejects(runEncryptedBackup({...f.args,environment:'production',env:{...f.args.env,NODE_ENV:'production'},sourceTls:{}},f.options,f.ports),{code:'BACKUP_ENCRYPTION_ENVIRONMENT_MISMATCH'});
+  const wrongDb=f.args.databaseUrl.replace('jbhh_ktv_test','another');
+  await assert.rejects(runEncryptedBackup({...f.args,databaseUrl:wrongDb,env:{...f.args.env,LEDGER_MYSQL_TEST_URL:wrongDb}},f.options,f.ports),{code:'BACKUP_ENCRYPTION_SYNTHETIC_ONLY'});
+  for (const changes of [{ env: { ...f.args.env, NODE_ENV: 'production' } },
     { env: { ...f.args.env, STAGE5E_RUN: undefined } }, { databaseUrl: 'mysql://other@127.0.0.1/jbhh_ktv_test' }]) {
     await assert.rejects(runEncryptedBackup({ ...f.args, ...changes }, f.options, f.ports), { code: 'BACKUP_ENCRYPTION_SYNTHETIC_ONLY' });
   }
@@ -39,11 +66,17 @@ test('B4-B denies production, absent opt-in, wrong source selector and missing k
   assert.deepEqual(await readdir(f.staging), []); assert.deepEqual(await readdir(f.published), []);
 }));
 
-test('B4-B create→format1→encrypt→authenticate→exclusive publish→clean is fully recorded', async () => withPipelineFixture(async f => {
+test('B4-B create??format1??encrypt??authenticate??exclusive publish??clean is fully recorded', async () => withPipelineFixture(async f => {
   const result = await createConfiguredBackup(f.args, f.options, f.ports);
   assert.equal(result.code, 'BACKUP_ENCRYPTED_VERIFIED'); assert.equal(result.complete, true);
   assert.equal(result.ciphertext, 'PUBLISHED'); assert.equal(result.plaintext, 'ABSENT'); assert.equal(result.resultRecorded, true);
-  assert.deepEqual(await readdir(result.directory), ['backup.b4']);
+  assert.deepEqual(await readdir(result.directory), ['backup.b4','backup.meta.json']);
+  const metaBytes=await readFile(join(result.directory,'backup.meta.json'));
+  const meta=JSON.parse(metaBytes);
+  assert.equal(result.metadataChecksum,digest(metaBytes));
+  assert.equal(meta.backupId,result.backupId);assert.equal(meta.applicationCommit,f.args.applicationCommit);
+  assert.deepEqual(meta.source,{environment:'test',serverUuid:f.args.serverUuid,database:'jbhh_ktv_test'});
+  assert.deepEqual(meta.source,result.source);
   const report = (await inspectEncryptedBackupResidues(f.staging))[0];
   assert.deepEqual(report, { requestId: result.requestId, phase: 'COMPLETE', ciphertext: 'PUBLISHED', plaintext: 'ABSENT', incomplete: false });
   const envelope = await readFile(join(result.directory, 'backup.b4'));
@@ -66,12 +99,13 @@ for (const stage of ['create', 'encrypt', 'decrypt', 'publish', 'cleanup']) {
     const result = await runEncryptedBackup(f.args, f.options, ports); failed(result);
     assert.equal(result.resultRecorded, true);
     assert.equal(result.ciphertext === 'PUBLISHED', stage === 'cleanup');
-    assert.equal(result.plaintext, stage === 'create' ? 'ABSENT' : 'REMAINS');
+    assert.equal(result.plaintext, stage === 'cleanup' ? 'REMAINS' : 'ABSENT');
     assert.equal(JSON.stringify(result).includes('SYNTHETIC_SENSITIVE_ERROR'), false);
     const reports = await inspectEncryptedBackupResidues(f.staging);
     assert.equal(reports[0].phase, 'FAILED'); assert.equal(reports[0].incomplete, true);
-    await assert.rejects(run(f), { code: 'BACKUP_ENCRYPTION_RESIDUE_REQUIRES_REVIEW' });
-    if (stage !== 'cleanup') assert.deepEqual(await readdir(f.published), stage === 'publish' ? ['one-backup'] : []);
+    if(stage==='cleanup')await assert.rejects(run(f),{code:'BACKUP_ENCRYPTION_RESIDUE_REQUIRES_REVIEW'});
+    else assert.equal((await runEncryptedBackup({...f.args,outputDirectory:join(f.published,'next')},f.options,f.ports)).complete,true);
+    if (stage !== 'cleanup') assert.deepEqual((await readdir(f.published)).filter(n=>n!=='next'), stage === 'publish' ? ['one-backup'] : []);
   }));
 }
 
@@ -85,15 +119,15 @@ test('B4-B authentication failure after writing ciphertext prevents publication'
     const bytes = await encryptArtifact(args); bytes[bytes.length - 1] ^= 1; return bytes;
   } });
   failed(result); assert.equal(result.code, 'BACKUP_ENCRYPTION_VALIDATION_FAILED');
-  assert.equal(result.plaintext, 'REMAINS'); assert.deepEqual(await readdir(f.published), []);
+  assert.equal(result.plaintext, 'ABSENT'); assert.deepEqual(await readdir(f.published), []);
 }));
 
-test('B4-B partial source creation remains protected, recorded and never automatically deleted', async () => withPipelineFixture(async f => {
+test('B4-B partial source creation is narrowly cleaned and failure recorded', async () => withPipelineFixture(async f => {
   let source;
   const result = await runEncryptedBackup(f.args, f.options, { ...f.ports, create: async args => {
     source = args.outputDirectory; await mkdir(source); await writeFile(join(source, 'data.json'), 'SYNTHETIC-PARTIAL'); throw Error('INTERRUPTED');
   } });
-  failed(result); assert.equal(result.plaintext, 'REMAINS'); assert.equal(await readFile(join(source, 'data.json'), 'utf8'), 'SYNTHETIC-PARTIAL');
+  failed(result); assert.equal(result.plaintext, 'ABSENT'); await assert.rejects(stat(source),{code:'ENOENT'});
   assert.equal((await inspectEncryptedBackupResidues(f.staging))[0].incomplete, true);
 }));
 
@@ -102,7 +136,7 @@ test('B4-B existing legal backup is never overwritten or removed on publication 
   const before = await readFile(join(f.args.outputDirectory, 'manifest.json'));
   const result = await run(f); failed(result); assert.equal(result.code, 'BACKUP_ENCRYPTION_PUBLICATION_FAILED');
   assert.deepEqual(await readFile(join(f.args.outputDirectory, 'manifest.json')), before);
-  assert.equal(result.plaintext, 'REMAINS');
+  assert.equal(result.plaintext, 'ABSENT');
 }));
 
 test('B4-B hard-link publication rejects an existing filename atomically and never replaces it', async () => withPipelineFixture(async f => {
@@ -117,7 +151,7 @@ test('B4-B damaged published bytes are UNKNOWN, never a verified publication', a
   const result = await runEncryptedBackup(f.args, f.options, { ...f.ports, publish: async (source, target) => {
     await link(source, target); await writeFile(target, 'SYNTHETIC-DAMAGE');
   } });
-  failed(result); assert.equal(result.ciphertext, 'UNKNOWN'); assert.equal(result.plaintext, 'REMAINS');
+  failed(result); assert.equal(result.ciphertext, 'UNKNOWN'); assert.equal(result.plaintext, 'ABSENT');
 }));
 
 test('B4-B linked source cannot make cleanup follow or delete an outside sentinel', async () => withPipelineFixture(async f => {
@@ -135,6 +169,7 @@ test('B4-B hard-linked plaintext is not unlinked by the narrow source cleaner', 
     await link(candidate, target); const source = join(f.staging, (await readdir(f.staging))[0], 'source', 'data.json'); await link(source, retained);
   } });
   failed(result); assert.equal(result.plaintext, 'REMAINS'); assert.ok((await readFile(retained)).length > 0);
+  await assert.rejects(run(f),{code:'BACKUP_ENCRYPTION_RESIDUE_REQUIRES_REVIEW'});
 }));
 
 test('B4-B record failure before creating source is visible as an unrecorded/incomplete job', async () => withPipelineFixture(async f => {
@@ -208,13 +243,14 @@ async function withRecordSyncHook(f, beforeSync, work) {
   finally { prototype.writeFile = originalWrite; prototype.sync = originalSync; }
 }
 
-test('B4-B P2: COMPLETE sync EIO leaves detectable uncertainty and blocks the next run', async () => withPipelineFixture(async f => {
+test('B4-B P2: COMPLETE sync EIO preserves uncertainty without blocking a later backup', async () => withPipelineFixture(async f => {
   let injected = false;
   const result = await withRecordSyncHook(f, async state => {
     if (state.phase === 'COMPLETE') { injected = true; throw Object.assign(Error('SYNTHETIC_SYNC_FAILURE'), { code: 'EIO' }); }
   }, () => run(f));
   assert.equal(injected, true); failed(result); assert.equal(result.code, 'BACKUP_ENCRYPTION_RECORD_FAILED');
   assert.equal(result.resultRecorded, false); assert.equal(result.ciphertext, 'PUBLISHED'); assert.equal(result.plaintext, 'ABSENT');
+  assert.equal(result.metadataChecksum,undefined); // published pair without a completed record is not a success contract
   const report = (await inspectEncryptedBackupResidues(f.staging))[0];
   assert.equal(report.incomplete, true); assert.notEqual(report.phase, 'COMPLETE');
   const job = join(f.staging, 'b4-run-' + result.requestId), names = await readdir(job);
@@ -222,8 +258,8 @@ test('B4-B P2: COMPLETE sync EIO leaves detectable uncertainty and blocks the ne
   assert.equal(pending.length, 1);
   assert.equal(JSON.parse(await readFile(join(job, pending[0]), 'utf8')).phase, 'COMPLETE');
   await assert.rejects(stat(join(job, pending[0].slice(0, -8))), { code: 'ENOENT' });
-  assert.deepEqual(await readdir(result.directory), ['backup.b4']);
-  await assert.rejects(run(f), { code: 'BACKUP_ENCRYPTION_RESIDUE_REQUIRES_REVIEW' });
+  assert.deepEqual(await readdir(result.directory), ['backup.b4','backup.meta.json']);
+  assert.equal((await runEncryptedBackup({...f.args,outputDirectory:join(f.published,'next')},f.options,f.ports)).complete,true);
 }));
 
 test('B4-B P2: record publication collision preserves existing legal record bytes', async () => withPipelineFixture(async f => {
@@ -237,7 +273,7 @@ test('B4-B P2: record publication collision preserves existing legal record byte
   failed(result); assert.equal(result.resultRecorded, false);
   assert.equal(await readFile(target, 'utf8'), existing);
   assert.equal((await inspectEncryptedBackupResidues(f.staging))[0].incomplete, true);
-  await assert.rejects(run(f), { code: 'BACKUP_ENCRYPTION_RESIDUE_REQUIRES_REVIEW' });
+  assert.equal((await runEncryptedBackup({...f.args,outputDirectory:join(f.published,'next')},f.options,f.ports)).complete,true);
   assert.equal(await readFile(target, 'utf8'), existing);
 }));
 
@@ -246,10 +282,16 @@ test('B4-B P2: interrupted record publication retains pending evidence even besi
   const job = join(f.staging, 'b4-run-' + result.requestId), records = (await readdir(job)).filter(name => name.endsWith('.json')).sort();
   const complete = join(job, records.at(-1)), bytes = await readFile(complete);
   await link(complete, complete + '.pending');
+  const metaBytes=await readFile(join(result.directory,'backup.meta.json'));
+  const meta=JSON.parse(metaBytes);
+  assert.equal(result.metadataChecksum,digest(metaBytes));
+  assert.equal(meta.backupId,result.backupId);assert.equal(meta.applicationCommit,f.args.applicationCommit);
+  assert.deepEqual(meta.source,{environment:'test',serverUuid:f.args.serverUuid,database:'jbhh_ktv_test'});
+  assert.deepEqual(meta.source,result.source);
   const report = (await inspectEncryptedBackupResidues(f.staging))[0];
   assert.equal(report.incomplete, true); assert.notEqual(report.phase, 'COMPLETE');
-  await assert.rejects(run(f), { code: 'BACKUP_ENCRYPTION_RESIDUE_REQUIRES_REVIEW' });
-  assert.deepEqual(await readFile(complete), bytes); assert.deepEqual(await readdir(result.directory), ['backup.b4']);
+  assert.equal((await runEncryptedBackup({...f.args,outputDirectory:join(f.published,'next')},f.options,f.ports)).complete,true);
+  assert.deepEqual(await readFile(complete), bytes); assert.deepEqual(await readdir(result.directory), ['backup.b4','backup.meta.json']);
 }));
 
 test('B4-B P2: legacy COMPLETE remains preserved but cannot prove successful sync', async () => withPipelineFixture(async f => {
@@ -259,9 +301,30 @@ test('B4-B P2: legacy COMPLETE remains preserved but cannot prove successful syn
   // Model the unchanged pre-fix writer's records only inside this owned synthetic fixture.
   for (const name of records) { const path = join(job, name), state = JSON.parse(await readFile(path, 'utf8')); state.version = 1;
     const bytes = canonical(state); await writeFile(path, bytes); before.set(path, bytes); }
+  const metaBytes=await readFile(join(result.directory,'backup.meta.json'));
+  const meta=JSON.parse(metaBytes);
+  assert.equal(result.metadataChecksum,digest(metaBytes));
+  assert.equal(meta.backupId,result.backupId);assert.equal(meta.applicationCommit,f.args.applicationCommit);
+  assert.deepEqual(meta.source,{environment:'test',serverUuid:f.args.serverUuid,database:'jbhh_ktv_test'});
+  assert.deepEqual(meta.source,result.source);
   const report = (await inspectEncryptedBackupResidues(f.staging))[0];
   assert.equal(report.incomplete, true); assert.notEqual(report.phase, 'COMPLETE');
-  await assert.rejects(run(f), { code: 'BACKUP_ENCRYPTION_RESIDUE_REQUIRES_REVIEW' });
+  assert.equal((await runEncryptedBackup({...f.args,outputDirectory:join(f.published,'next')},f.options,f.ports)).complete,true);
   for (const [path, bytes] of before) assert.equal(await readFile(path, 'utf8'), bytes);
   assert.deepEqual(await readFile(join(result.directory, 'backup.b4')), artifact);
+}));
+
+test('B4-B pre-existing metadata is never overwritten, source is cleaned and job fails',async()=>withPipelineFixture(async f=>{
+  const result=await runEncryptedBackup(f.args,f.options,{...f.ports,publish:async(candidate,target)=>{
+    await link(candidate,target);
+    await durableWrite(join(dirname(target),'backup.meta.json'),'EXISTING');
+  }});
+  failed(result);
+  assert.equal(result.code,'BACKUP_ENCRYPTION_PUBLICATION_FAILED');
+  assert.equal(result.stage,'publication');
+  assert.equal(result.causeCode,'EEXIST');
+  assert.equal(result.plaintext,'ABSENT');
+  assert.equal(await readFile(join(f.args.outputDirectory,'backup.meta.json'),'utf8'),'EXISTING');
+  const job=join(f.staging,'b4-run-'+result.requestId);
+  assert.ok((await readdir(job)).every(n=>/^state-\d+\.json$/.test(n)));
 }));

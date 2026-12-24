@@ -6,12 +6,13 @@ import { BUSINESS_DAY_POLICY } from '../shared/business-day.js';
 import { SESSION_RULE_VERSION } from '../shared/business-session.js';
 export const env={NODE_ENV:'production',KTV_HTTP_ENV:'production',KTV_DEPLOYMENT_ENV:'production'};
 export const sample={configVersion:1,applicationCommit:'a'.repeat(40),publicOrigin:'https://ktv.example.invalid:8443',listenHost:'127.0.0.1',port:8443,storeId:'synthetic',ledgerId:'synthetic',timeZone:'Asia/Shanghai',businessDateCutoff:BUSINESS_DAY_POLICY.cutoff,sessionRuleVersion:SESSION_RULE_VERSION,deviceControlMode:'disabled',liveControlEnabled:false,secretsFile:'C:/outside/secrets.json',logDirectory:'C:/outside/logs',serviceAccountSid:'S-1-5-21-1-2-3-1001',backupPolicyConfigured:false,directoryAclReviewed:true,networkModel:'private-vpn'};
-test('production runtime requires explicit canonical environment, pinned Node and private HTTPS configuration',()=>{
+test('production runtime requires explicit canonical environment, Node 24 major and private HTTPS configuration',()=>{
  assert.equal(validateRuntimeConfig(sample,env).publicOrigin,sample.publicOrigin);
  for(const v of [undefined,'test','Production',' production ','unknown'])assert.throws(()=>validateRuntimeConfig(sample,{...env,KTV_DEPLOYMENT_ENV:v}));
  for(const patch of [{publicOrigin:'http://ktv.example.invalid:8443'},{publicOrigin:'https://localhost:8443'},{listenHost:'0.0.0.0'},{liveControlEnabled:true},{networkModel:'public'},{directoryAclReviewed:false},{serviceAccountSid:'S-1-5-18'}])assert.throws(()=>validateRuntimeConfig({...sample,...patch},env));
  assert.throws(()=>validateRuntimeConfig(sample,{...env,NODE_TLS_REJECT_UNAUTHORIZED:'0'}));
- assert.throws(()=>validateRuntimeConfig(sample,env,'26.0.0'));
+ for(const version of ['24.19.0','24.22.3','24.0.0'])assert.equal(validateRuntimeConfig(sample,env,version).publicOrigin,sample.publicOrigin);
+ for(const version of ['23.9.0','25.0.0','26.0.0'])assert.throws(()=>validateRuntimeConfig(sample,env,version),{code:'RUNTIME_NODE_UNSUPPORTED'});
  for(const host of ['127.0.0.1','10.1.2.3','192.168.1.1','172.16.0.1'])assert.equal(privateHost(host),true);
  for(const host of ['8.8.8.8','0.0.0.0','provider.example'])assert.equal(privateHost(host),false);
 });

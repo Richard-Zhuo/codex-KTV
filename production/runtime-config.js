@@ -25,7 +25,7 @@ export function privateHost(host){
 export function validateRuntimeConfig(c,env=process.env,nodeVersion=process.versions.node){
  isProductionEnvironment(env);
  if(env.KTV_DEPLOYMENT_ENV!=='production'||env.NODE_ENV!=='production'||env.KTV_HTTP_ENV!=='production'||env.NODE_OPTIONS||env.NODE_TLS_REJECT_UNAUTHORIZED!==undefined)fail();
- if(!/^24\.19\.\d+$/.test(nodeVersion))throw runtimeFailure('RUNTIME_NODE_UNSUPPORTED');
+ if(!/^24\.\d+\.\d+$/.test(nodeVersion))throw runtimeFailure('RUNTIME_NODE_UNSUPPORTED');
  fields(c,['configVersion','applicationCommit','publicOrigin','listenHost','port','storeId','ledgerId','timeZone','businessDateCutoff','sessionRuleVersion','deviceControlMode','liveControlEnabled','secretsFile','logDirectory','serviceAccountSid','backupPolicyConfigured','directoryAclReviewed','networkModel'],['monitoring','recovery','backupExecution','backupSchedule']);
  if(backupSchedulePolicy(c.backupSchedule).enabled&&!backupExecutionPolicy(c.backupExecution).enabled)fail();
  backupExecutionPolicy(c.backupExecution);
