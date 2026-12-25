@@ -524,3 +524,7 @@ GET /api/v1/store/snapshot 在同一 MySQL 读事务内重验当前 session 权�
 ## Stage 5C deployment boundary
 
 Production requires an explicit Windows service runtime, direct HTTPS over private LAN/VPN, protected external secrets, file ACL inspection, safe structured diagnostics, readiness gates and bounded shutdown. Existing business/auth/recovery authorities remain unchanged. No real deployment, identity/inventory/mapping initialization, production restore, provider mutation or Stage5D is authorized. Contract: [Stage5C](STAGE5C_DEPLOYMENT_RUNTIME.md).
+
+## Production COS offsite backup (candidate 2026-12-25)
+
+The optional COS publisher must consume only a locally verified encrypted backup pair, publish ciphertext before metadata, and verify the full remote byte count and SHA-256 for each object. Use HTTPS, exact version readback when versioning is required, and no DELETE. A failed or cancelled attempt must not advance the recovery point. RPO uses the database snapshot timestamp, not the upload time. Local backup scheduling remains independent and single-flight offsite publication has no queue. HEAD-before-PUT is not an atomic cross-writer exclusion mechanism on a versioned COS bucket; use an exclusive writer and unique backup IDs. Production approval remains subject to real COS and recovery evidence.

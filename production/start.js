@@ -1,3 +1,6 @@
+import {createCosAdapter} from '../backup/cos-adapter.js';
+import {createProductionOffsitePublisher,attachOffsitePublication} from '../backup/production-offsite.js';
+import {offsiteBackupPolicy} from './runtime-config.js';
 import {createBackupScheduler} from './backup-schedule.js';
 import {createServiceBackupExecution} from './backup-execution.js';
 import {createOperationalRuntime} from '../operations/runtime.js';
@@ -20,9 +23,15 @@ export async function startProduction(argv=process.argv.slice(2),env=process.env
  const logger=createSafeLogger({secrets:loaded.redactionSecrets,write:line=>stream.write(line)});
  const transport=loaded.alertTransportConfig?createWeComAlertTransport(loaded.alertTransportConfig):undefined;
  const operations=await createOperationalRuntime({loaded,logger,transport});
- const backupExecution=createServiceBackupExecution({loaded,runtimeConfigFile:argv[1],logger,onContainmentFailure:()=>process.exit(1)});
+ const localBackupExecution=createServiceBackupExecution({loaded,runtimeConfigFile:argv[1],logger,onContainmentFailure:()=>process.exit(1)});
+ const offsitePolicy=offsiteBackupPolicy(loaded.config.offsiteBackup);
+ const offsitePublisher=offsitePolicy.enabled?createProductionOffsitePublisher({
+  adapter:createCosAdapter({...offsitePolicy,credentials:loaded.offsiteCredentials}),
+  ...offsitePolicy,store:operations.store,ownsWriter:operations.ownsWriter,logger
+ }):undefined;
+ const backupExecution=offsitePublisher?attachOffsitePublication(localBackupExecution,offsitePublisher):localBackupExecution;
  const backupScheduler=createBackupScheduler({config:loaded.config,execution:backupExecution,observations:operations.backupSchedule,logger});
- const runtime=createProductionRuntime(loaded,{logger,operations,activation:createRuntimeActivationProducer(loaded),backupExecution,backupScheduler});
+ const runtime=createProductionRuntime(loaded,{logger,operations,activation:createRuntimeActivationProducer(loaded),backupExecution,backupScheduler,offsitePublisher});
  let exiting=false;
  const stop=async(reason,exit=0)=>{
   if(exiting)return;exiting=true;
@@ -36,7 +45,7 @@ export async function startProduction(argv=process.argv.slice(2),env=process.env
  // SCM host owns this private stdin pipe; it can stop the process, never authenticate or mutate business.
  const input=createInterface({input:process.stdin});input.on('line',line=>{if(line==='STOP')void stop('SERVICE_STOP');});input.on('close',()=>void stop('SERVICE_PIPE_CLOSED'));
  try{await runtime.start();}
- catch(error){await backupScheduler.stop().catch(()=>{});await backupExecution.stop();if(operations.ownsWriter())await operations.stop({clean:false});throw error;}
+ catch(error){await offsitePublisher?.stop();await backupScheduler.stop().catch(()=>{});await backupExecution.stop();if(operations.ownsWriter())await operations.stop({clean:false});throw error;}
  // Internal capability only: never passed to HTTP, stdin or operational projections.
  return runtime;
 }

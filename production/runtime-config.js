@@ -1,3 +1,5 @@
+import {isAbsolute} from 'node:path';
+import {validCosLocation,validateCosCredentials} from '../backup/cos-adapter.js';
 import {backupSchedulePolicy} from './backup-schedule-policy.js';
 import {backupExecutionPolicy} from './backup-execution-policy.js';
 import {monitoringConfig} from '../operations/monitors.js';
@@ -17,6 +19,15 @@ const fail=()=>{throw runtimeFailure('RUNTIME_CONFIG_INVALID');};
 function fields(value,required,optional=[]){
  if(!value||typeof value!=='object'||Array.isArray(value)||required.some(k=>!Object.hasOwn(value,k))||Object.keys(value).some(k=>![...required,...optional].includes(k)))fail();
 }
+export function offsiteBackupPolicy(value){
+ if(value===undefined)return Object.freeze({enabled:false});
+ fields(value,['enabled'],['provider','bucket','region','prefix','credentialsFile','timeoutMs','requireVersioning','maxAgeMs']);
+ if(value.enabled===false){fields(value,['enabled']);return Object.freeze({enabled:false});}
+ if(value.enabled!==true||value.provider!=='tencent-cos'||!validCosLocation(value)||typeof value.credentialsFile!=='string'||!isAbsolute(value.credentialsFile))fail();
+ const {timeoutMs=60000,requireVersioning=true,maxAgeMs=3600000}=value;
+ if(!Number.isSafeInteger(timeoutMs)||timeoutMs<=0||timeoutMs>3600000||typeof requireVersioning!=='boolean'||!Number.isSafeInteger(maxAgeMs)||maxAgeMs<=0||maxAgeMs>3600000)fail();
+ return Object.freeze({...value,timeoutMs,requireVersioning,maxAgeMs});
+}
 export function privateHost(host){
  if(host==='localhost'||host==='::1'||host==='127.0.0.1')return true;
  if(isIP(host)!==4)return false;
@@ -26,9 +37,11 @@ export function validateRuntimeConfig(c,env=process.env,nodeVersion=process.vers
  isProductionEnvironment(env);
  if(env.KTV_DEPLOYMENT_ENV!=='production'||env.NODE_ENV!=='production'||env.KTV_HTTP_ENV!=='production'||env.NODE_OPTIONS||env.NODE_TLS_REJECT_UNAUTHORIZED!==undefined)fail();
  if(!/^24\.\d+\.\d+$/.test(nodeVersion))throw runtimeFailure('RUNTIME_NODE_UNSUPPORTED');
- fields(c,['configVersion','applicationCommit','publicOrigin','listenHost','port','storeId','ledgerId','timeZone','businessDateCutoff','sessionRuleVersion','deviceControlMode','liveControlEnabled','secretsFile','logDirectory','serviceAccountSid','backupPolicyConfigured','directoryAclReviewed','networkModel'],['monitoring','recovery','backupExecution','backupSchedule']);
+ fields(c,['configVersion','applicationCommit','publicOrigin','listenHost','port','storeId','ledgerId','timeZone','businessDateCutoff','sessionRuleVersion','deviceControlMode','liveControlEnabled','secretsFile','logDirectory','serviceAccountSid','backupPolicyConfigured','directoryAclReviewed','networkModel'],['monitoring','recovery','backupExecution','backupSchedule','offsiteBackup']);
  if(backupSchedulePolicy(c.backupSchedule).enabled&&!backupExecutionPolicy(c.backupExecution).enabled)fail();
  backupExecutionPolicy(c.backupExecution);
+ const offsite=offsiteBackupPolicy(c.offsiteBackup);
+ if(offsite.enabled&&(!backupExecutionPolicy(c.backupExecution).enabled||!backupSchedulePolicy(c.backupSchedule).enabled))fail();
  if(c.recovery!==undefined)fields(c.recovery,['journalDirectory','operatorDbSecretsFile']);
  if(c.monitoring!==undefined)monitoringConfig(c.monitoring);
  if(c.configVersion!==1||!/^[a-f0-9]{40}$/.test(c.applicationCommit)||!privateHost(c.listenHost)||!Number.isInteger(c.port)||c.port<1024||c.port>65535||c.liveControlEnabled!==false||typeof c.backupPolicyConfigured!=='boolean'||c.directoryAclReviewed!==true||c.networkModel!=='private-vpn'||!/^S-1-5-(?:\d+-)*\d+$/.test(c.serviceAccountSid)||['S-1-5-18','S-1-5-32-544'].includes(c.serviceAccountSid))fail();
@@ -59,10 +72,18 @@ export async function readRuntimeConfig(path,env=process.env,expectedServiceSid)
 export async function loadRuntimeConfig(path,env=process.env){
  const config=await readRuntimeConfig(path,env);
  const secrets=await readExternalSecret(config.secretsFile),secretPath=await realpath(config.secretsFile);validateFileAcl(await windowsFileAcl(secretPath),config.serviceAccountSid);
- return materializeRuntimeContext(config,secrets);
+ const loaded=await materializeRuntimeContext(config,secrets);
+ const offsite=offsiteBackupPolicy(config.offsiteBackup);
+ if(offsite.enabled){
+  const path=await realpath(offsite.credentialsFile);
+  validateFileAcl(await windowsFileAcl(path),config.serviceAccountSid);
+  loaded.offsiteCredentials=validateCosCredentials(await readExternalSecret(path));
+  loaded.redactionSecrets.push(...Object.values(loaded.offsiteCredentials));
+ }
+ return loaded;
 }
 export function runtimePublicFacts(config){
- return {configVersion:config.configVersion,backupPolicyConfigured:config.backupPolicyConfigured,directoryAclReviewed:config.directoryAclReviewed,businessDateCutoff:config.businessDateCutoff,sessionRuleVersion:config.sessionRuleVersion,liveControlEnabled:config.liveControlEnabled,applicationCommit:config.applicationCommit,publicOrigin:config.publicOrigin,listenHost:config.listenHost,port:config.port,storeId:config.storeId,ledgerId:config.ledgerId,timeZone:config.timeZone,deviceControlMode:config.deviceControlMode,networkModel:config.networkModel,monitoring:config.monitoring??null,...(config.backupExecution===undefined?{}:{backupExecution:backupExecutionPolicy(config.backupExecution)}),...(config.backupSchedule===undefined?{}:{backupSchedule:backupSchedulePolicy(config.backupSchedule)})};
+ return {configVersion:config.configVersion,backupPolicyConfigured:config.backupPolicyConfigured,directoryAclReviewed:config.directoryAclReviewed,businessDateCutoff:config.businessDateCutoff,sessionRuleVersion:config.sessionRuleVersion,liveControlEnabled:config.liveControlEnabled,applicationCommit:config.applicationCommit,publicOrigin:config.publicOrigin,listenHost:config.listenHost,port:config.port,storeId:config.storeId,ledgerId:config.ledgerId,timeZone:config.timeZone,deviceControlMode:config.deviceControlMode,networkModel:config.networkModel,monitoring:config.monitoring??null,...(config.backupExecution===undefined?{}:{backupExecution:backupExecutionPolicy(config.backupExecution)}),...(config.backupSchedule===undefined?{}:{backupSchedule:backupSchedulePolicy(config.backupSchedule)}),...(config.offsiteBackup===undefined?{}:{offsiteBackup:offsiteBackupPolicy(config.offsiteBackup)})};
 }
 export function runtimeConfigFingerprint(config){
  return createHash('sha256').update(JSON.stringify(runtimePublicFacts(config))).digest('hex');

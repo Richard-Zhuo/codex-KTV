@@ -477,3 +477,11 @@ shared/deployment-environment.js supplies strict environment selection shared by
 | Worker shutdown batch cancellation | devices/worker.js | devices/worker.test.js; existing recovery/drill.integration.test.js |
 
 Deployment boundary and packaging: [Stage5C](STAGE5C_DEPLOYMENT_RUNTIME.md). Exact static asset allowlist remains in server.js.
+
+## Production COS offsite candidate
+
+- `backup/cos-adapter.js`: HTTPS COS XML signing, HEAD/PUT/GET and byte verification.
+- `backup/production-offsite.js`: `publishProductionOffsite` single-pair entry and independent single-flight publisher.
+- `operations/production-offsite-state.js`: bounded history, permanent latest verified snapshot, RPO view.
+- `production/runtime-config.js`, `production/start.js`, `production/runtime.js`: optional config, startup composition and cancellation before operational writer release.
+- `backup/cos-adapter.test.js`, `backup/production-offsite.test.js`: injected transport and lifecycle tests.
