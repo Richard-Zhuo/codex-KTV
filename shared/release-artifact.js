@@ -5,8 +5,8 @@ import {resolve,sep,join} from 'node:path';
 export const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const roots=new Set(['auth','backup','database','devices','employees','http','ledger','operations','production','recovery','shared','ui','vouchers']);
 export function runtimePath(path){
- if(typeof path!=='string'||!/^[A-Za-z0-9_./-]+$/.test(path)||path.split('/').some(p=>!p||p==='.'||p==='..')||/\.(test|integration)\.js$/.test(path))return false;
- if(['package.json','pnpm-lock.yaml','index.html','admin.html','style.css'].includes(path))return true;
+ if(typeof path!=='string'||!/^[A-Za-z0-9_./-]+$/.test(path)||path.split('/').some(p=>!p||p==='.'||p==='..')||/\.(test|integration|case)\.js$/.test(path))return false;
+ if(['package.json','pnpm-lock.yaml','index.html','admin.html','style.css','test-support/destructive-safety.js','rehearsal/scope.js'].includes(path))return true;
  if(!path.includes('/'))return path.endsWith('.js');
  const root=path.split('/')[0];
  return roots.has(root)&&(/\.js$/.test(path)||path==='production/schema-manifest.json'||/^database\/migrations\/\d{3}_[a-z_]+\.sql$/.test(path));
