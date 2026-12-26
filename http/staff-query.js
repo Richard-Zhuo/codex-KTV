@@ -38,7 +38,7 @@ const sale = value => ({
   drinks: rows(value.drinks, drink)
 });
 const giftRequest = value => pick(value, ['id', 'product', 'productId',
-  'productNameSnapshot', 'halves', 'bottles', 'status', 'requestedBy',
+  'productNameSnapshot', 'portions', 'halves', 'bottles', 'status', 'requestedBy',
   'requestedById', 'submittedByPrincipalId', 'requestedAt', 'decidedBy',
   'decidedByPrincipalId', 'decidedAt', 'decisionNote', 'selfReviewAuthorized']);
 const review = value => value ? pick(value, ['id', 'status', 'amount', 'note',
@@ -88,7 +88,7 @@ const order = (value, context, grants) => ({
     'item', 'amount', 'amountCents', 'person', 'time'])),
   bonusGifts: rows(value.bonusGifts, item => ({
     ...pick(item, ['id', 'product', 'productId', 'productNameSnapshot',
-      'bottles', 'halves', 'person', 'time']),
+      'bottles', 'portions', 'halves', 'person', 'time']),
     drinks: rows(item.drinks, drink)
   })),
   giftRequests: rows(value.giftRequests, giftRequest),

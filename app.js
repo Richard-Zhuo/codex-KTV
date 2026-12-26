@@ -12,7 +12,7 @@ import { cents, money } from './shared/money.js';
 import { saleOptions } from './catalog.js';
 import { createDemoPersistence, DEMO_STATE_KEY } from './persistence.js';
 import { ctx, product, esc, btn, date, localDate, options, contactText, allowedPermission, canReviewSubmission, permissionSummary, initialMixChoices, pendingRoomIssueReview, syncAppearanceControls } from './ui/context.js';
-import { render, persist, toast, openDialog, commit } from './ui/shell.js';
+import { backDialog, closeDialogs, renderDialog, render, persist, toast, openDialog, commit } from './ui/shell.js';
 import { roomIssueEvidenceFields, roomIssueEvidenceMarkup, initialMixRow, saleItemRow, catalogSaleOptionRow, paymentRow, depositItemRow, stepper } from './ui/forms.js';
 import { showRoom, openRoom, openBookingDialog } from './ui/dialogs/rooms.js';
 import { activateRoomCardOnKey } from './ui/pages/rooms.js';
@@ -91,14 +91,15 @@ document.addEventListener('click',async e=>{
   if (FORMAL && (!ctx.formal?.state.isWritable() ||
       ctx.formal.flow.getStatus().phase !== 'idle' || ctx.formal.renderFailed) &&
       !['nav','home','goReviewTasks','expenses','procurement','incidents',
-        'backMine','filter','room','order','close','toggleTheme','autoTheme']
+        'backMine','filter','room','order','close','dialogBack','toggleTheme','autoTheme']
         .includes(a)) {
     toast('当前没有可确认的服务器状态，已暂停业务操作。');
     return;
   }
   try {
     if(FORMAL && a.startsWith('financial')){financialClick(a,target.dataset);return;}
-    if(a==='close'){ctx.modal.close();return;}
+    if(a==='close'){closeDialogs();return;}
+    if(a==='dialogBack'){backDialog();return;}
     if(a==='retryRecovery'){const loaded=ctx.persistence.load();ctx.state=loaded.state;ctx.storageProblem=loaded.problem;render();return;}
     if(a==='toggleTheme'||a==='autoTheme'){
       const preference = a==='autoTheme' ? 'auto' : window.ktvAppearance.theme==='dark' ? 'light' : 'dark';
@@ -139,7 +140,13 @@ document.addEventListener('click',async e=>{
       return;
     }
     if(a==='filter'){ctx.filter=target.dataset.value;render();return;}
-    if(a==='room')showRoom(id);
+    if(a==='room'){
+      const orderId=ctx.state.rooms.find(room=>room.id===id)?.order;
+      renderDialog(()=>{
+        if(orderId && !ctx.state.orders.some(order=>order.id===orderId)) return closeDialogs();
+        showRoom(id);
+      });
+    }
     else if(a==='markRoomIssueMenu'){
       if(!allowedPermission('room.issue'))throw Error('当前身份没有标记房间异常的权限');
       const availableRooms=ctx.state.rooms.filter(room=>['空闲','待清洁'].includes(room.status)&&!pendingRoomIssueReview(room.id));
@@ -160,7 +167,7 @@ document.addEventListener('click',async e=>{
       const hidden={room:roomId}; if(booking) hidden.id=booking.id;
       openDialog('取消预订',`<p>确认取消 ${booking?`${roomId} 的 ${date(booking.at)} ${esc(booking.sessionLabel || '')}`:`${roomId} 的预订`}？</p>`,'确认取消','cancelReservation',hidden);
     }
-    else if(a==='order')showOrder(id);
+    else if(a==='order')renderDialog(()=>showOrder(id));
     else if(a==='sale')saleDialog(id);
     else if(a==='startRetail')retailDialog();
     else if(a==='staffBooking'){if(!allowedPermission('staff.record'))throw Error('当前身份没有代员工登记的权限');staffBookingDialog();}
@@ -233,7 +240,7 @@ document.addEventListener('click',async e=>{
       openDialog(`审核客诉 / 异常恢复 · ${esc(incident.room)}`,`<p>${esc(incident.type)} · 负责人 ${esc(incident.assignee)}</p><div class="notice"><b>处理结果</b><p>${esc(request.result)}</p><b>备注</b><p>${esc(request.note)}</p></div><p class="muted">提交 ${esc(request.submittedBy)} · ${date(request.submittedAt)}</p><label>审核备注（选填）<textarea name="decisionNote" maxlength="300" rows="2"></textarea></label>${btn('驳回恢复','rejectIncidentResolutionDialog',`data-id="${incident.id}" data-request="${request.id}"`,'danger full')}`,'批准并完成','approveIncidentResolution',{id:incident.id,request:request.id});
     }
     else if(a==='rejectIncidentResolutionDialog'){const incident=ctx.state.incidents.find(item=>item.id===Number(id)), request=(incident?.resolutionReviews||[]).find(item=>item.id===Number(target.dataset.request));if(!request||request.status!=='待审核')throw Error('这项客诉／异常恢复申请已经处理');openDialog(`驳回客诉 / 异常恢复 · ${esc(incident.room)}`,`<label>驳回原因<textarea name="decisionNote" maxlength="300" rows="3" required placeholder="请说明需要继续处理的内容"></textarea></label>`,'确认驳回','rejectIncidentResolution',{id:incident.id,request:request.id});}
-    else if(a==='approveGift'||a==='rejectGift'){const request=Number(target.dataset.request), gift=(ctx.state.orders.find(o=>o.id===id)?.giftRequests||[]).find(item=>item.id===request);if(!gift||gift.status!=='待确认')throw Error('赠酒水申请已处理');if(!canReviewSubmission(gift))throw Error('审核本人申请需要“允许审核本人申请”权限');openDialog(a==='approveGift'?'批准超额赠酒水':'驳回超额赠酒水',`<p>${product(gift.product).name} ${gift.halves}个半打，共${gift.bottles}支。</p><p>申请人：${esc(gift.requestedBy)}</p>${a==='rejectGift'?'<label>驳回原因<textarea name="decisionNote" maxlength="300" rows="3" required></textarea></label>':'<label>审核备注（选填）<textarea name="decisionNote" maxlength="300" rows="2"></textarea></label>'}`,a==='approveGift'?'确认批准':'确认驳回',a,{order:id,request});}
+    else if(a==='approveGift'||a==='rejectGift'){const request=Number(target.dataset.request), gift=(ctx.state.orders.find(o=>o.id===id)?.giftRequests||[]).find(item=>item.id===request);if(!gift||gift.status!=='待确认')throw Error('赠酒水小吃申请已处理');if(!canReviewSubmission(gift))throw Error('审核本人申请需要“允许审核本人申请”权限');openDialog(a==='approveGift'?'批准赠酒水小吃':'驳回赠酒水小吃',`<p>${esc(gift.productNameSnapshot || product(gift.product).name)} ${gift.portions ? gift.portions + '份' : gift.halves + '个半打，共' + gift.bottles + '支'}。</p><p>申请人：${esc(gift.requestedBy || gift.submittedByPrincipalId)}</p>${a==='rejectGift'?'<label>驳回原因<textarea name="decisionNote" maxlength="300" rows="3" required></textarea></label>':'<label>审核备注（选填）<textarea name="decisionNote" maxlength="300" rows="2"></textarea></label>'}`,a==='approveGift'?'确认批准':'确认驳回',a,{order:id,request});}
     else if(a==='reviewRounding'){const o=ctx.state.orders.find(o=>o.id===id), review=o?.roundingReview;if(!review||review.status!=='待审核')throw Error('这笔特殊差额已经处理');if(!canReviewSubmission(review))throw Error('审核本人申请需要“允许审核本人申请”权限');openDialog('审核特殊差额',`<div class="quote"><span>${esc(o.room)} · 结账差额</span><strong>${money(review.amount)}</strong></div><p>提交人：${esc(review.submittedBy)} · ${date(review.submittedAt)}</p><p class="notice">特殊情况说明：${esc(review.note)}</p><p class="muted">本次审核只确认差额原因已核实，不会追加扣款或改变已完成的结账。</p><label>审核备注（选填）<textarea name="decisionNote" maxlength="300" rows="2"></textarea></label>${btn('驳回差额说明','rejectRoundingDialog',`data-id="${o.id}"`,'danger full')}`,'批准特殊差额','approveRounding',{order:id});}
     else if(a==='rejectRoundingDialog'){const o=ctx.state.orders.find(o=>o.id===id);if(!o?.roundingReview||o.roundingReview.status!=='待审核')throw Error('这笔特殊差额已经处理');openDialog('驳回特殊差额',`<p>${esc(o.room)} · ${money(o.roundingReview.amount)}</p><label>驳回原因<textarea name="decisionNote" maxlength="300" rows="3" required></textarea></label><p class="muted">驳回会保留异常审核记录，不会自动改写已完成账单。</p>`,'确认驳回','rejectRounding',{order:id});}
     else if(a==='review'){const o=ctx.state.orders.find(o=>o.id===id);openDialog('核对挂账申请',`<p>${o.room} · ${money(o.credit.amount)}</p><p>顾客：${esc(contactText(o.credit))}</p><p>挂账经办 ${esc(o.credit.person)} · ${o.credit.approver}审批</p><p>开单：${esc(o.credit.openedBy || o.openedBy || o.person || '未记录')} · 开房渠道：${esc(o.credit.openSource || o.openSource || '线下')} · 预订：${o.credit.reservedBy?`${esc(o.credit.reservedBy)}（${esc(o.credit.reservationSource || '方式未记录')}）`:'无预订'}</p><p class="notice">备注：${esc(o.credit.note || '未填写')}</p><img class="signature-image" alt="经办员工签字" src="${esc(o.credit.signature)}">${btn('驳回，退回收款','reject',`data-id="${id}"`,'danger')}`,'批准挂账','approve',{order:id});}
@@ -243,7 +250,7 @@ document.addEventListener('click',async e=>{
       const o=ctx.state.orders.find(o=>o.id===id), request=(o?.credit?.repaymentRequests||[]).find(item=>item.id===Number(target.dataset.request));if(!request||request.status!=='待审核')throw Error('这笔回款申请已经处理');if(!canReviewSubmission(request))throw Error('审核本人申请需要“允许审核本人申请”权限');openDialog('审核挂账回款',`<div class="quote"><span>${esc(o.room)} · ${esc(request.method)}</span><strong>${money(request.amount)}</strong></div><p>登记人：${esc(request.submittedBy)} · ${date(request.submittedAt)}</p><label>审核备注（选填）<textarea name="decisionNote" maxlength="300" rows="2"></textarea></label>${btn('驳回回款','rejectRepaymentDialog',`data-id="${o.id}" data-request="${request.id}"`,'danger full')}`,'批准并计入实收','approveRepayment',{order:o.id,request:request.id});
     }
     else if(a==='rejectRepaymentDialog'){const o=ctx.state.orders.find(o=>o.id===id), request=(o?.credit?.repaymentRequests||[]).find(item=>item.id===Number(target.dataset.request));if(!request||request.status!=='待审核')throw Error('这笔回款申请已经处理');openDialog('驳回挂账回款',`<p>${money(request.amount)} · ${esc(request.method)}</p><label>驳回原因<textarea name="decisionNote" maxlength="300" rows="3" required></textarea></label>`,'确认驳回','rejectRepayment',{order:o.id,request:request.id});}
-    else if(a==='inventory')inventoryDialog();
+    else if(a==='inventory')renderDialog(inventoryDialog);
     else if(a==='stock'){const v=ctx.state.inventory[id],item=product(id),unit=v?.unit||item.baseUnit;if(!v)throw Error('该商品不存在');openDialog(`${item.name} · ${v.count===null?'期初建账':'库存盘点'}`,`<p>当前：${v.count===null?'未建账':`${v.count} ${unit}`}</p><label>盘点后的实际库存（${unit}）<input name="count" type="number" min="0" inputmode="numeric" required></label><label>原因<input name="reason" maxlength="100" required placeholder="例如：首次盘点／破损一件"></label><p class="muted">提交后需库存审核权限；本人审核还需额外拥有自审权限。批准前不改变账面库存。</p>`,'提交库存审核','stock',{product:id});}
     else if(a==='consumableStock'){const v=ctx.state.consumables?.[id], item=ctx.state.catalog.products.find(entry=>entry.id===id);if(!v||!item)throw Error('该消耗品不存在');openDialog(`${item.name} · ${v.count===null?'期初建账':'库存盘点'}`,`<p>当前：${v.count===null?'未建账':`${v.count} ${v.unit || item.baseUnit} · 已开封 ${v.opened || 0}`}</p><label>盘点后的未开封数量（${item.baseUnit}）<input name="count" type="number" min="0" inputmode="numeric" required></label><label>其中已开封数量（${item.baseUnit}）<input name="opened" type="number" min="0" inputmode="numeric" value="${v.opened || 0}" required></label><label>原因<input name="reason" maxlength="100" required placeholder="例如：首次盘点／补充采购"></label><p class="muted">已开封数量单独记录。提交后需库存审核权限；本人审核还需额外拥有自审权限。</p>`,'提交库存审核','consumableStock',{product:id});}
     else if(a==='reviewInventory'){
@@ -251,7 +258,7 @@ document.addEventListener('click',async e=>{
     }
     else if(a==='rejectInventoryDialog'){const request=(ctx.state.inventoryReviews||[]).find(item=>item.id===Number(id));if(!request||request.status!=='待审核')throw Error('这笔库存盘点已经处理');openDialog('驳回库存盘点',`<label>驳回原因<textarea name="decisionNote" maxlength="300" rows="3" required></textarea></label>`,'确认驳回','rejectInventory',{request:request.id});}
     else if(a==='handover')openDialog('交班 · 核对收款',`<div class="quote"><span>当前可见记录实收（仅供参考）</span><strong>${money(collected(ctx.state))}</strong></div><p>请将微信、支付宝、现金、美团与抖音的实收合计填入。挂账不算已收款。</p><label>实点收款合计（元）<input name="actual" inputmode="decimal" required></label><label>前台现金（元）<input name="drawerCash" inputmode="decimal" required></label><p class="muted">前台现金单独留档，不重复计入实点收款合计。服务器按正式业务记录核对，提交后以服务器结果为准。</p>`,'记录交班差异','handover');
-    else if(a==='guide')openDialog('跟着练一遍',`<ol class="guide"><li>用邵老板身份点空房，选饮料并直接配好种类和支数，确认开房。</li><li>营业中房间卡片底部可点“小吃”和“果盘”标记已上，两个配品都完成后按钮自动隐藏。</li><li>点“收钱”只登记开房费用，房间会继续营业。</li><li>点“加酒水”增购2打百威，再点“赠酒水”赠半打；套餐和增购酒水都能点“换酒水”调整。</li><li>增购后点“收钱”只收最近一笔未收增购；最后点“结账”汇总余款，房间才转待清洁。</li><li>到“存取酒”存6支酒，用手机号任意部分或姓名查找；取酒时用手机尾号或姓名核对。</li><li>另开一房，从“结账”申请挂账，填写手机号或姓名、备注并手写签名；切换到有对应具体审核权限的人员，在“待办”处理。</li><li>卓老板为百威建账，再切换有库存审核权限的人员，到“待办”处理盘点申请。</li></ol><p class="notice">第一次练习可使用虚构手机号13800000000，不填写真实客人信息。</p>`);
+    else if(a==='guide')openDialog('跟着练一遍',`<ol class="guide"><li>用邵老板身份点空房，选饮料并直接配好种类和支数，确认开房。</li><li>营业中房间卡片底部可点“小吃”和“果盘”标记已上，两个配品都完成后按钮自动隐藏。</li><li>点“收钱”只登记开房费用，房间会继续营业。</li><li>点“加酒水”增购2打百威，再点“赠酒水小吃”赠半打；套餐和增购酒水都能点“换酒水”调整。</li><li>增购后点“收钱”只收最近一笔未收增购；最后点“结账”汇总余款，房间才转待清洁。</li><li>到“存取酒”存6支酒，用手机号任意部分或姓名查找；取酒时用手机尾号或姓名核对。</li><li>另开一房，从“结账”申请挂账，填写手机号或姓名、备注并手写签名；切换到有对应具体审核权限的人员，在“待办”处理。</li><li>卓老板为百威建账，再切换有库存审核权限的人员，到“待办”处理盘点申请。</li></ol><p class="notice">第一次练习可使用虚构手机号13800000000，不填写真实客人信息。</p>`);
     else if(a==='reset')openDialog('恢复演示数据',`<p>将清空当前浏览器中的练习账单、签名、存酒、支出／报销、采购、客诉／异常、库存和交班记录，9个房间恢复空闲。</p>`,'确认清空，重新练习','reset');
   } catch(error){toast(error.message);}
 });

@@ -149,3 +149,15 @@ test('exceptional self rounding exposes rejection without the excess attribute, 
   assert.equal(fullReview.canApprove, true);
   assert.equal(fullReview.canReject, true);
 });
+
+test('配品待审投影保留房号、份数和申请人，遵循自审权限',()=>{
+  const h=head();
+  Object.assign(h.state.orders[0].giftRequests[0],{product:'nuts',productNameSnapshot:'花生瓜子',
+    portions:2,requestedBy:'测试员工'});
+  const grants=['backend.view','gift.approve'];
+  const [item]=projectAdminSnapshot(h,context(grants)).view.reviewQueue;
+  assert.deepEqual([item.room,item.productNameSnapshot,item.portions,item.requestedBy,
+    item.canApprove,item.canReject],['V01','花生瓜子',2,'测试员工',true,true]);
+  const [own]=projectAdminSnapshot(h,context(grants,[],'actor-b')).view.reviewQueue;
+  assert.equal(own.canDecide,false);
+});

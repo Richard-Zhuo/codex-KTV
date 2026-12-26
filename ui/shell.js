@@ -20,10 +20,58 @@ function persist(next) { if (ctx.formalEnabled) throw new TypeError('Server snap
 
 function toast(text) { const el = document.querySelector('#toast'); el.textContent = text; el.classList.add('show'); clearTimeout(toast.timer); toast.timer=setTimeout(()=>el.classList.remove('show'),4500); }
 
-function openDialog(title, content, submitLabel, action, hidden={}) {
+const parents = [];
+let currentDialog, rendering, observedModal;
+
+function clearDialogs() {
+  parents.length = 0;
+  currentDialog = null;
+}
+
+export function closeDialogs() {
+  clearDialogs();
   if (ctx.modal.open) ctx.modal.close();
-  ctx.modal.innerHTML = `${ctx.formalEnabled ? '' : '<div class="dialog-demo">演示数据 · 不产生真实收款</div>'}<header class="dialog-head"><h2 id="modal-title">${title}</h2>${btn('关闭','close','','quiet')}</header><form data-form="${action || ''}">${Object.entries(hidden).map(([k,v])=>`<input type="hidden" name="${k}" value="${esc(v)}">`).join('')}${content}<p class="form-error" role="alert"></p>${submitLabel?`<button class="primary full" type="submit">${submitLabel}</button>`:''}</form>`;
-  ctx.modal.showModal();
+}
+
+// 只记录渲染函数，不重放按钮点击、提交或操作编号。
+export function renderDialog(draw) {
+  const previous = rendering;
+  rendering = draw;
+  try { draw(); } finally { rendering = previous; }
+}
+
+export function backDialog() {
+  if (ctx.busy || !ctx.modal.open || !parents.length) return;
+  const parent = parents.pop();
+  currentDialog = null;
+  if (parent.draw) {
+    try { renderDialog(parent.draw); } catch { closeDialogs(); return; }
+    if (!currentDialog) closeDialogs();
+  } else if (parent.state === ctx.state) {
+    // 保留原表单节点、输入值和监听器，状态变化后不恢复旧表单。
+    ctx.modal.replaceChildren(...parent.nodes);
+    currentDialog = parent;
+  } else closeDialogs();
+}
+
+function openDialog(title, content, submitLabel, action, hidden={}) {
+  const modal = ctx.modal;
+  if (observedModal !== modal) {
+    clearDialogs();
+    observedModal = modal;
+    modal.addEventListener?.('close', () => {
+      if (ctx.modal === modal && !modal.open) clearDialogs();
+    });
+  }
+  if (!modal.open) clearDialogs();
+  if (currentDialog) {
+    if (!currentDialog.draw) currentDialog.nodes = Array.from(modal.childNodes || []);
+    parents.push(currentDialog);
+  }
+  currentDialog = { draw: rendering, state: ctx.state };
+  const back = parents.length ? btn('← 返回','dialogBack','','quiet') : '';
+  ctx.modal.innerHTML = `${ctx.formalEnabled ? '' : '<div class="dialog-demo">演示数据 · 不产生真实收款</div>'}<header class="dialog-head">${back}<h2 id="modal-title">${title}</h2>${btn('关闭','close','','quiet')}</header><form data-form="${action || ''}">${Object.entries(hidden).map(([k,v])=>`<input type="hidden" name="${k}" value="${esc(v)}">`).join('')}${content}<p class="form-error" role="alert"></p>${submitLabel?`<button class="primary full" type="submit">${submitLabel}</button>`:''}</form>`;
+  if (!modal.open) modal.showModal();
 }
 
 async function commit(action, data, key) {

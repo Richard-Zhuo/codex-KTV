@@ -47,7 +47,7 @@ test('前测·审批矩阵·赠酒：权限、驳回原因与批准入账', () =
   assert.equal(s.orders[0].bonusGifts.at(-1).source, '老板／店长确认赠送');
   assert.equal(s.inventory.bw.count, bwBefore - 6);
   // 已处理的申请不能重复审批
-  assert.throws(() => apply(s, 'approveGift', { order: id, request: secondId }), /赠酒水申请已处理/);
+  assert.throws(() => apply(s, 'approveGift', { order: id, request: secondId }), /赠酒水小吃申请已处理/);
 });
 
 test('前测·审批矩阵·报销：大额报销须老板审批、批准/驳回与重复拦截', () => {

@@ -12,17 +12,18 @@ import { OTHER_CHARGE_CATEGORIES, bonusAllowance } from '../../rules.js';
 import { canExchange, quote } from '../../rooms.js';
 import { collectableCharges, nextCollectCharge, outstanding, total } from '../../sales.js';
 import { money } from '../../shared/money.js';
-import { productIdOf, saleOptions, sellableProducts } from '../../catalog.js';
+import { hasDrinkPurchase, productIdOf, saleOptions, sellableProducts } from '../../catalog.js';
 
 function showOrder(id) {
   const o=ctx.state.orders.find(o=>o.id===id);
   if(ctx.formal && isDevicePending(o)){const room=ctx.state.rooms.find(r=>r.id===o.room);if(room)showOpeningProgress(room);return;}
   const bonus=(o.bonusGifts||[]).map(line=>{
+    if (line.portions) return `<div class="bill-line"><span>赠送 · ${esc(line.productNameSnapshot)} ${line.portions}份</span><b>¥0</b></div>`;
     const drinks=(line.drinks||[]).filter(drink=>drink.count), unchanged=drinks.length===1&&drinks[0].product===line.product&&drinks[0].count===line.bottles;
     const giftName=line.productNameSnapshot || `历史商品（${productIdOf(line)}）`;
     return `<div class="bill-line"><span>赠送 · ${giftName} ${line.bottles}支</span><b>¥0</b></div>${unchanged?'':`<div class="drink-list"><p><b>这份赠送实际领取</b></p>${drinks.map(drink=>`<p>${drink.productNameSnapshot || `历史商品（${productIdOf(drink)}）`} <b>${drink.count} 支</b></p>`).join('')}</div>`}`;
   }).join('');
-  const requests=(o.giftRequests||[]).filter(request=>request.status==='待确认').map(request=>{const canReview=allowedPermission('gift.approve')&&canReviewSubmission(request);return `<div class="notice"><b>超额赠酒水待审核</b><p>${request.productNameSnapshot || `历史商品（${productIdOf(request)}）`} ${request.halves}个半打，共${request.bottles}支 · ${esc(request.requestedBy)}申请</p>${canReview?`<div class="inline-actions">${btn('批准赠送','approveGift',`data-id="${id}" data-request="${request.id}"`,'primary')}${btn('驳回','rejectGift',`data-id="${id}" data-request="${request.id}"`,'danger')}</div>`:reviewPermissionHint(request)||'<small>需要赠酒水审核权限，审核本人申请还需自审权限。</small>'}</div>`;}).join('');
+  const requests=(o.giftRequests||[]).filter(request=>request.status==='待确认').map(request=>{const canReview=allowedPermission('gift.approve')&&canReviewSubmission(request);return `<div class="notice"><b>赠酒水小吃待审核</b><p>${esc(request.productNameSnapshot || `历史商品（${productIdOf(request)}）`)} ${request.portions ? request.portions + '份' : request.halves + '个半打，共' + request.bottles + '支'} · ${esc(request.requestedBy || request.submittedByPrincipalId)}申请</p>${canReview?`<div class="inline-actions">${btn('批准赠送','approveGift',`data-id="${id}" data-request="${request.id}"`,'primary')}${btn('驳回','rejectGift',`data-id="${id}" data-request="${request.id}"`,'danger')}</div>`:reviewPermissionHint(request)||'<small>需要赠酒水小吃审核权限，审核本人申请还需自审权限。</small>'}</div>`;}).join('');
   const futureReservations=pendingReservations(o.room);
   const futureText=futureReservations.length?`<br>未来预订：${futureReservations.map(booking=>`${date(booking.at)} · ${esc(booking.sessionLabel || '')}`).join('；')}`:'';
   const attribution=o.recordedBy && o.recordedBy!== (o.openedBy || o.person) ? ` · 归属员工：${esc(o.openedBy || o.person || '未记录')} · 代录：${esc(o.recordedBy)}`:'';
@@ -37,18 +38,37 @@ function showOrder(id) {
   const otherLines=(o.otherCharges||[]).map(line=>`<div class="bill-line"><span>其他消费 · ${esc(line.category==='其他'?line.item:line.category)}</span><b>${money(line.amountCents ?? line.amount)}</b></div>`).join('');
   const received=(o.payments||[]).reduce((sum,payment)=>sum+payment.amount,0), due=outstanding(o);
   const exchangeable=[...o.drinks,...o.sales.flatMap(line=>line.drinks||[]),...(o.bonusGifts||[]).flatMap(line=>line.drinks||[])].some(line=>line.count&&product(productIdOf(line)).exchangeLevel&&product(productIdOf(line)).exchangeLevel!==4);
-  const actions=o.status==='营业中'?`<div class="action-grid">${allowedPermission('order.sale')?`${btn('＋ 加商品','sale',`data-id="${id}"`,'primary')}${btn('＋ 加其他','otherCharge',`data-id="${id}"`)}`:''}${exchangeable&&allowedPermission('order.exchange')?btn('⇄ 换酒水','exchange',`data-id="${id}"`):''}${allowedPermission('order.gift')?btn('＋ 赠酒水','gift',`data-id="${id}"`):''}${allowedPermission('room.reserve')?btn('预订未来场次','reserveFuture',`data-id="${id}"`):''}${allowedPermission('payment.collect')&&nextCollectCharge(o,ctx.state.catalog)?btn('收钱','collect',`data-id="${id}"`,'primary'):''}${allowedPermission('payment.settle')||allowedPermission('credit.apply')?btn('结账','checkout',`data-id="${id}"`,'primary'):''}</div>`:'';
+  const actions=o.status==='营业中'?`<div class="action-grid">${allowedPermission('order.sale')?`${btn('＋ 加商品','sale',`data-id="${id}"`,'primary')}${btn('＋ 加其他','otherCharge',`data-id="${id}"`)}`:''}${exchangeable&&allowedPermission('order.exchange')?btn('⇄ 换酒水','exchange',`data-id="${id}"`):''}${allowedPermission('order.gift')?btn('＋ 赠酒水小吃','gift',`data-id="${id}"`):''}${allowedPermission('room.reserve')?btn('预订未来场次','reserveFuture',`data-id="${id}"`):''}${allowedPermission('payment.collect')&&nextCollectCharge(o,ctx.state.catalog)?btn('收钱','collect',`data-id="${id}"`,'primary'):''}${allowedPermission('payment.settle')||allowedPermission('credit.apply')?btn('结账','checkout',`data-id="${id}"`,'primary'):''}</div>`:'';
   const openingDetails=o.gift||o.drinks.length?`<div class="bill-line"><span>${o.voucher?'平台券赠饮（已含）':'套餐赠饮（已含）'}</span><b>${money(o.gift)}</b></div><div class="drink-list">${o.drinks.filter(d=>d.count).map(d=>`<p>${d.productNameSnapshot || `历史商品（${productIdOf(d)}）`} <b>${d.count} 支</b></p>`).join('')}${(o.extras||[]).map(d=>`<p>${extraLabels[d.product] || d.productNameSnapshot || `历史配品（${productIdOf(d)}）`} ${d.count} 份 · ${d.served?'已上':'待上'}</p>`).join('')}</div>`:'';
   openDialog(`${o.room} · 账单`, `<div class="quote"><span>本单总额</span><strong>${money(total(o))}</strong><p>${o.status} · ${date(o.time)} 开房<br>已收 ${money(received)} · 待收 ${money(due)}</p></div>${voucherNotice}${origin}${reservationListMarkup(o.room)}<div class="bill-line"><span>基础包间费</span><b>${money(o.base)}</b></div>${openingDetails}${saleLines}${otherLines}${bonus}${requests}${received?`<div class="bill-line"><span>已登记收款</span><b>${money(received)}</b></div>`:''}<p class="muted">加时费 ¥0 · 按开房时段计价</p>${actions}${financialOrderActions(id)}`);
 }
 
 function giftDialog(id) {
   const o=ctx.state.orders.find(o=>o.id===id);
-  const productIds=[...new Set(o.sales.filter(line=>product(productIdOf(line)).openingGiftEligible&&saleOptions(product(productIdOf(line))).some(option=>option.id==='dozen')).map(line=>productIdOf(line)))];
-  if (!productIds.length) { toast('请先增购酒水，再登记赠送'); return; }
-  const labels=productIds.map(productId=>{const a=bonusAllowance(o,productId);return [productId,`${product(productId).name} · 已增购${a.purchased}支`];});
-  openDialog('赠酒水',`<p class="notice">同一种酒水每增购24支，可由开单员／服务员赠送对应酒水半打；超出数量交老板／店长确认。</p><label>对应酒水<select name="product">${options(labels)}</select></label>${stepper(99,'赠送几个半打','halves')}<div id="gift-hint" class="quote compact"></div>`,'确认赠酒水','gift',{order:id});
-  const f=ctx.modal.querySelector('form'), update=()=>{const a=bonusAllowance(o,f.elements.product.value), halves=Number(f.elements.halves.value), manager=allowedPermission('gift.approve'), direct=Math.min(halves,a.availableHalves), excess=Math.max(0,halves-direct);let hint='本次确认后立即赠送',label='确认赠酒水';if(!manager&&excess){hint=direct?`先直接赠${direct}个半打，另${excess}个提交老板／店长确认`:'本次超出规则，提交老板／店长确认';label=direct?'确认赠送并提交额外部分':'提交确认';}document.querySelector('#gift-hint').innerHTML=`已增购 ${a.purchased} 支<br>规则内还可赠 ${a.availableHalves} 个半打<br><small>${hint}</small>`;f.querySelector('[type=submit]').textContent=label;};
+  if (!hasDrinkPurchase(o,ctx.state.catalog)) { toast('请先在当前房间增购酒水，才能赠送酒水或小吃'); return; }
+  const ids = [...new Set(o.sales.map(productIdOf))].filter(id =>
+    product(id).openingGiftEligible && saleOptions(product(id)).some(option=>option.id==='half'));
+  const labels = ids.map(id=>[id, product(id).name + ' · 已增购' + bonusAllowance(o,id).purchased + '支']);
+  for (const id of ['nuts','fruit']) {
+    const p = product(id);
+    if (p.active !== false && p.sellable) labels.push([id, p.name + ' · 按份赠送']);
+  }
+  if (!labels.length) { toast('当前没有可赠送商品'); return; }
+  openDialog('赠酒水小吃',`<p class="notice">同种酒水每增购2打可免审赠半打。花生瓜子每房单首份免审，超出部分和全部果盘须经审批。</p><label>赠送商品<select name="product">${options(labels)}</select></label>${stepper(99,'赠送几个半打','halves')}<div id="gift-hint" class="quote compact"></div>`,'确认赠酒水小吃','gift',{order:id});
+  const f = ctx.modal.querySelector('form'), input = f.elements.halves;
+  const update = () => {
+    const id = f.elements.product.value, snack = id === 'nuts' || id === 'fruit';
+    const unit = snack ? '份' : '个半打';
+    input.name = snack ? 'count' : 'halves';
+    const label = snack ? '赠送几份' : '赠送几个半打';
+    f.querySelector('.quantity-field label').textContent = label;
+    input.setAttribute('aria-label',label);
+    const available = snack ? Number(id === 'nuts' && !o.bonusGifts?.some(g=>productIdOf(g)==='nuts'))
+      : bonusAllowance(o,id).availableHalves;
+    const count = Number(input.value), direct = Math.min(available,count);
+    f.querySelector('#gift-hint').textContent = '免审赠送 ' + direct + unit + '，提交审批 ' + (count-direct) + unit;
+    f.querySelector('[type=submit]').textContent = count > direct ? (direct ? '确认赠送并提交额外部分' : '提交审批') : '确认赠酒水小吃';
+  };
   f.addEventListener('input',update);f.addEventListener('change',update);update();
 }
 
@@ -70,7 +90,7 @@ function otherChargeDialog(id) {
 
 function exchangeDialog(id) {
   const o=ctx.state.orders.find(o=>o.id===id);
-  const lines=[...o.drinks.map(line=>({key:`gift:${line.id}`,line,label:`套餐 · ${line.productNameSnapshot || product(productIdOf(line)).name}`})),...o.sales.flatMap(sale=>(sale.drinks||[]).map(line=>({key:`sale:${line.id}`,line,label:`增购 · ${line.productNameSnapshot || product(productIdOf(line)).name}`}))),...(o.bonusGifts||[]).flatMap(gift=>(gift.drinks||[]).map(line=>({key:`bonus:${line.id}`,line,label:`赠送 · ${line.productNameSnapshot || product(productIdOf(line)).name}`})))].filter(item=>item.line.count&&product(productIdOf(item.line)).exchangeLevel!==4);
+  const lines=[...o.drinks.map(line=>({key:`gift:${line.id}`,line,label:`套餐 · ${line.productNameSnapshot || product(productIdOf(line)).name}`})),...o.sales.flatMap(sale=>(sale.drinks||[]).map(line=>({key:`sale:${line.id}`,line,label:`增购 · ${line.productNameSnapshot || product(productIdOf(line)).name}`}))),...(o.bonusGifts||[]).flatMap(gift=>(gift.drinks||[]).map(line=>({key:`bonus:${line.id}`,line,label:`赠送 · ${line.productNameSnapshot || product(productIdOf(line)).name}`})))].filter(item=>item.line.count&&product(productIdOf(item.line)).exchangeLevel&&product(productIdOf(item.line)).exchangeLevel!==4);
   if (!lines.length) { toast('没有可换出的酒水，瓶装水不能继续换出'); return; }
   openDialog('换酒水 · 不加钱',`<p class="notice">套餐、增购和已赠酒水都可按 1 支换 1 支，可只换几支。原账单金额不变。</p><label>从哪份酒水换出<select name="line">${options(lines.map(item=>[item.key,`${item.label} · 可换${item.line.count}支`]))}</select></label><label>换成<select name="product"></select></label>${stepper()}<p class="muted">换酒后，本单总额仍为 ${money(total(o))}</p>`,'确认换酒水','exchange',{order:id});
   const f=ctx.modal.querySelector('form'); const update=()=> { const item=lines.find(row=>row.key===f.elements.line.value); f.elements.product.innerHTML=options(ctx.state.catalog.products.filter(p=>p.active!==false&&p.sellable&&!p.selectionOnly&&saleOptions(p).length&&canExchange(productIdOf(item.line),p.id,ctx.state.catalog)).map(p=>[p.id,p.name])); f.elements.count.max=item.line.count; f.elements.count.value=1; }; f.elements.line.addEventListener('change',update); update();

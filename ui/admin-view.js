@@ -4,7 +4,7 @@ import { adminDecisionNeedsNote } from './admin-approval.js';
 const labels = Object.freeze({
   roomRecovery: '房间恢复',
   inventory: '库存审核',
-  gift: '赠酒审核',
+  gift: '赠酒水小吃审核',
   rounding: '免零审核',
   credit: '挂账审批',
   repayment: '回款审核',
@@ -28,7 +28,7 @@ function reviewCard(item, index, writable) {
     item.type === 'inventory' ?
       `${item.product} · ${item.before ?? '未建账'} → ${item.after ?? ''}` :
     item.type === 'gift' ?
-      `${item.room} · ${item.productNameSnapshot ?? item.product ?? ''} · ${item.bottles ?? ''} 支` :
+      `${item.room} · ${item.productNameSnapshot ?? item.product ?? ''} · ${item.portions ? item.portions + ' 份' : item.bottles + ' 支'}` :
     item.type === 'incidentResolution' ?
       `${item.room} · ${item.incidentType ?? ''}` :
     item.type === 'expense' ?
@@ -39,7 +39,7 @@ function reviewCard(item, index, writable) {
     `<div class="inline-actions"><button class="primary" type="button" data-action="adminDecide" data-index="${index}" data-decision="approve"${item.canApprove === true ? '' : ' disabled'}>批准</button><button class="danger" type="button" data-action="adminDecide" data-index="${index}" data-decision="reject"${item.canReject === true ? '' : ' disabled'}>驳回</button></div>` :
     writable && item.canDecide === false ?
       '<p class="muted">当前账号不能审核此申请；本人申请还需独立的自审资格。</p>' : '';
-  return `<article class="panel admin-review" data-review-type="${escapeAdminText(item.type)}" data-review-id="${escapeAdminText(item.id ?? item.orderId)}"><div class="split"><h3>${escapeAdminText(title)}</h3><span class="badge">待处理</span></div><p>${escapeAdminText(detail)}</p>${line('说明', note)}${item.evidencePhoto || item.proof ? '<p class="muted">含图片证据</p>' : ''}${line('提交人标识', item.submittedByPrincipalId)}${actions}</article>`;
+  return `<article class="panel admin-review" data-review-type="${escapeAdminText(item.type)}" data-review-id="${escapeAdminText(item.id ?? item.orderId)}"><div class="split"><h3>${escapeAdminText(title)}</h3><span class="badge">待处理</span></div><p>${escapeAdminText(detail)}</p>${line('说明', note)}${item.evidencePhoto || item.proof ? '<p class="muted">含图片证据</p>' : ''}${item.type === 'gift' ? line('申请人', item.requestedBy) : ''}${line('提交人标识', item.submittedByPrincipalId)}${actions}</article>`;
 }
 
 function simpleRows(title, items, render) {
@@ -131,7 +131,7 @@ function decisionEvidence(item) {
       line('盘点原因', item.reason) :
     item.type === 'gift' ?
       line('房间与商品', `${item.room} · ${item.productNameSnapshot ?? item.product}`) +
-      line('赠送数量', item.bottles) :
+      line('赠送数量', item.portions ? item.portions + ' 份' : item.bottles + ' 支') + line('申请人', item.requestedBy) :
     item.type === 'rounding' ?
       line('房间与差额', `${item.room} · ¥${numberText(item.amount)}`) +
       line('特殊情况', item.note) :

@@ -113,7 +113,7 @@ export function projectAdminSnapshot(head, context) {
       .filter(item => item.status === '待确认')
       .map(item => ({ order, item }))),
     ({ order, item }) => ({ orderId: order.id, room: order.room,
-      ...pick(item, ['id', 'product', 'productNameSnapshot', 'halves',
+      ...pick(item, ['id', 'product', 'productNameSnapshot', 'portions', 'requestedBy', 'halves',
         'bottles', 'submittedByPrincipalId', 'requestedAt']) }));
   add('rounding.approve', 'rounding',
     state.orders.filter(order => order.roundingReview?.status === '待审核'),

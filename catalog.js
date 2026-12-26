@@ -81,13 +81,19 @@ export const DEFAULT_CATALOG = {
     singleProduct('soda2', '雪碧', 'soda', '汽水', 150, 600, 3),
     singleProduct('soda3', '芬达', 'soda', '汽水', 160, 600, 3),
     singleProduct('water', '瓶装水', 'water', '瓶装水', 170, 200, 4),
-    singleProduct('cig_xnj', '小南京', 'tobacco', '香烟槟榔', 180, 2200, null, { baseUnit: '包' }),
+    singleProduct('cig_xnj', '炫赫门', 'tobacco', '香烟槟榔', 180, 2200, null, { baseUnit: '包' }),
     singleProduct('cig_jz', '金樽', 'tobacco', '香烟槟榔', 190, 2800, null, { baseUnit: '包' }),
     singleProduct('cig_yhh', '硬荷花', 'tobacco', '香烟槟榔', 200, 3800, null, { baseUnit: '包' }),
-    singleProduct('cig_yzh', '硬中华', 'tobacco', '香烟槟榔', 210, 4000, null, { baseUnit: '包' }),
+    singleProduct('cig_yzh', '硬中华', 'tobacco', '香烟槟榔', 210, 4000, null, {
+      baseUnit: '包',
+      saleOptions: [
+        { id: 'single', name: '单包', baseQuantity: 1, priceCents: 4000 },
+        { id: 'carton', name: '整条', baseQuantity: 10, priceCents: 40000 }
+      ]
+    }),
     singleProduct('betel_35', '槟榔', 'tobacco', '香烟槟榔', 220, 3500, null, { baseUnit: '包' }),
-    singleProduct('sunflower_seeds', '瓜子', 'snack', '小吃', 230, 300, null, { baseUnit: '份' }),
-    singleProduct('peanuts', '花生', 'snack', '小吃', 240, 300, null, { baseUnit: '份' }),
+    singleProduct('sunflower_seeds', '瓜子', 'package-component', '套餐配品', 230, 300, null, { baseUnit: '份' }),
+    singleProduct('peanuts', '花生', 'package-component', '套餐配品', 240, 300, null, { baseUnit: '份' }),
     {
       id: 'fruit',
       name: '果盘',
@@ -110,9 +116,9 @@ export const DEFAULT_CATALOG = {
       category: 'package-component',
       categoryLabel: '套餐配品',
       baseUnit: '份',
-      saleOptions: [],
+      saleOptions: [{ id: 'single', name: '单份', baseQuantity: 1, priceCents: 600 }],
       inventoryManaged: false,
-      sellable: false,
+      sellable: true,
       manualPriceAllowed: false,
       exchangeLevel: null,
       openingGiftEligible: false,
@@ -235,6 +241,14 @@ export function saleOption(product, id = 'single') {
   const option = saleOptions(product).find(item => item.id === id);
   if (!option) throw new BusinessRejection('该商品不支持所选销售规格');
   return option;
+}
+
+export function hasDrinkPurchase(order, catalog) {
+  return order.sales.some(line => {
+    const category = line.categorySnapshot ?? catalog.products.find(p => p.id === productIdOf(line))?.category;
+    return ['beer', 'drink', 'soda', 'water'].includes(category) &&
+      (line.totalBaseQuantity ?? line.bottles ?? line.count) > 0;
+  });
 }
 
 export function inventoryProducts(catalog) {

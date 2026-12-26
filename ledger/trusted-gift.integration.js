@@ -144,7 +144,7 @@ export async function testTrustedGift({ t, pool, setup, auth, table, provision, 
     const login=await provision(['order.gift']); let index=0;
     const cases=[[{order:'missing'},()=>{},/账单已变化/],[{},s=>giftOrder(s).status='已结账',/账单已变化/],
       ...[0,-1,1.5,'1',Number.MAX_SAFE_INTEGER+1].map(halves=>[{halves},()=>{},/数量/]),
-      [{product:'unknown'},()=>{},/商品/],[{product:'drink'},()=>{},/赠酒水规则/],[{product:'water'},()=>{},/赠酒水规则/],
+      [{product:'unknown'},()=>{},/商品/],[{product:'drink'},()=>{},/赠酒水小吃规则/],[{product:'water'},()=>{},/赠酒水小吃规则/],
       [{},s=>giftOrder(s).sales=[],/先增购/],[{},s=>s.inventory.bw.count=5,/库存不足/],[{},s=>delete s.inventory.bw,/库存账/],
       [{},s=>{const p=s.catalog.products.find(p=>p.id==='bw');p.saleOptions=p.saleOptions.filter(o=>o.id!=='half');},/规格/]];
     for(const [changes,prepare,message]of cases){

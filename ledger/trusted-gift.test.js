@@ -158,7 +158,7 @@ test('gift: stale revision remains terminal after another gift commits', async (
 test('gift: original order/product/quantity/half-option/purchase/stock failures remain business terminals without partial effects', async () => {
   const cases = [[{ order: 'missing' }, () => {}, /账单已变化/], [{}, s => giftOrder(s).status = '已结账', /账单已变化/],
     ...[0,-1,1.5,'1',Number.MAX_SAFE_INTEGER + 1].map(halves => [{ halves }, () => {}, /数量/]),
-    [{ product: 'unknown' }, () => {}, /商品/], [{ product: 'drink' }, () => {}, /赠酒水规则/], [{ product: 'water' }, () => {}, /赠酒水规则/],
+    [{ product: 'unknown' }, () => {}, /商品/], [{ product: 'drink' }, () => {}, /赠酒水小吃规则/], [{ product: 'water' }, () => {}, /赠酒水小吃规则/],
     [{}, s => giftOrder(s).sales = [], /先增购/], [{}, s => s.inventory.bw.count = 5, /库存不足/],
     [{}, s => delete s.inventory.bw, /库存账/], [{}, s => { s.catalog.products.find(p => p.id === 'bw').saleOptions = s.catalog.products.find(p => p.id === 'bw').saleOptions.filter(o => o.id !== 'half'); }, /规格/]];
   for (const [changes, prepare, message] of cases) {
@@ -211,4 +211,33 @@ test('gift: unknown failure after stock/grant/request mutations fully rolls back
   const cmd = giftCommand(); await assert.rejects(f.app.execute(cmd, f.credential), /synthetic gift failure/); await assertNoEffects(f);
   broken = false; assert.equal((await f.app.execute(cmd, f.credential)).status, 'committed'); const head = await f.memory.read();
   assert.equal(head.revision, 1); assert.equal(head.state.inventory.bw.count, 44); assert.equal(giftOrder(head.state).giftRequests.length, 2);
+});
+
+test('可信赠送按份分拆，重放不重扣，审批必须具备独立资格', async () => {
+  const f = fixture({permissions:['order.gift','gift.approve'],prepare(s) {
+    s.inventory.sunflower_seeds.count = s.inventory.peanuts.count = 5;
+  }});
+  const cmd = giftCommand('nuts-first');
+  cmd.payload = {order:cmd.payload.order,product:'nuts',count:3};
+  await f.app.execute(cmd,f.credential);
+  await f.app.execute(cmd,f.credential);
+  const head = await f.memory.read(), request = giftOrder(head.state).giftRequests.at(-1);
+  assert.equal(head.revision,1);
+  assert.equal(request.portions,2);
+  assert.equal(request.submittedByPrincipalId,f.auth.id);
+  assert.equal(head.state.inventory.sunflower_seeds.count,4);
+  assert.equal(head.state.inventory.peanuts.count,4);
+  const decision = {operationKey:'nuts-approve',expectedRevision:1,action:'approveGift',
+    payload:{order:cmd.payload.order,request:request.id}};
+  await assert.rejects(f.app.execute(decision,f.credential), denied);
+  assert.deepEqual((await f.memory.read()).state,head.state);
+  f.auth.id='independent-reviewer';
+  await f.app.execute(decision,f.credential);
+  await f.app.execute(decision,f.credential);
+  const next = await f.memory.read();
+  assert.equal(next.revision,2);
+  assert.equal(next.state.inventory.sunflower_seeds.count,2);
+  assert.equal(next.state.inventory.peanuts.count,2);
+  assert.equal(giftOrder(next.state).bonusGifts.at(-1).referenceValueCents,1200);
+  assert.equal(next.state.ledger.filter(l=>l.comboProductId==='nuts').length,4);
 });

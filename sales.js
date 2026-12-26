@@ -14,7 +14,7 @@ import { businessSessionFor, EXISTING_PRICE_PLAN } from './shared/business-sessi
 import { BusinessRejection } from './shared/business-error.js';
 import { EXCESS_ROUNDING_SELF } from './ledger/command-policy.js';
 import { DEFAULT_CATALOG, product, saleOption, saleOptions, productIdOf, categoryLabel } from './catalog.js';
-import { recordInventoryChange, need } from './inventory.js';
+import { consumeNuts, stockComponents, recordInventoryChange, need } from './inventory.js';
 import { USERS, effectiveUser, assertTrustedExecutionContext, requireTrustedPermission, AuthorizationDenied } from './shared/identity.js';
 
 export const PAYMENT_METHODS = ['微信', '支付宝', '现金', '美团', '抖音'];
@@ -126,7 +126,10 @@ function prepareSaleRows(state, data, businessSession = null) {
     const totalBaseQuantity = saleQuantity * option.baseQuantity, amountCents = saleQuantity * pricePerSaleUnitCents;
     if (!Number.isSafeInteger(pricePerSaleUnitCents) || pricePerSaleUnitCents <= 0 || !Number.isSafeInteger(amountCents) || amountCents <= 0) throw new BusinessRejection('销售价格无效');
     if (!Number.isSafeInteger(totalBaseQuantity) || totalBaseQuantity <= 0) throw new BusinessRejection('销售基础数量无效');
-    if (p.inventoryManaged) required.set(p.id, (required.get(p.id) || 0) + totalBaseQuantity);
+    if (p.inventoryManaged || p.id === 'nuts') {
+      for (const id of stockComponents(p.id))
+        required.set(id, (required.get(id) || 0) + totalBaseQuantity);
+    }
     return { p, option, saleQuantity, totalBaseQuantity, pricePerSaleUnitCents, amountCents, pricePlanId, businessSession };
   });
   for (const [id, count] of required) {
@@ -141,7 +144,8 @@ function appendSaleRows(state, order, rows, person, operator, employeeId, time, 
   const batch = ++state.serial;
   for (const row of rows) {
     const saleId = ++state.serial;
-    recordInventoryChange(state, row.p.id, -row.totalBaseQuantity, source, time, { orderId: order.id, saleLineId: saleId }, execution);
+    if (row.p.id === 'nuts') consumeNuts(state, row.totalBaseQuantity, source, time, { orderId: order.id, saleLineId: saleId }, execution);
+    else recordInventoryChange(state, row.p.id, -row.totalBaseQuantity, source, time, { orderId: order.id, saleLineId: saleId }, execution);
     const snapshot = productSnapshot(state.catalog, row.p.id, row.totalBaseQuantity, { saleOptionId: row.option.id, saleOptionNameSnapshot: row.option.name, saleQuantity: row.saleQuantity, baseQuantityPerSaleUnit: row.option.baseQuantity, totalBaseQuantity: row.totalBaseQuantity, pricePerSaleUnitCents: row.pricePerSaleUnitCents, amountCents: row.amountCents, snapshotStatus: 'current', pricePlanId: row.pricePlanId, priceCategorySnapshot: row.p.priceCategory ?? 'OTHER', businessSession: row.businessSession ? structuredClone(row.businessSession) : null });
     order.sales.push({ id: saleId, batch, product: row.p.id, productId: row.p.id, count: row.saleQuantity, spec: row.option.id, bottles: row.totalBaseQuantity, amount: row.amountCents, ...snapshot, drinks: [{ id: ++state.serial, product: row.p.id, productId: row.p.id, productNameSnapshot: row.p.name, baseUnitSnapshot: row.p.baseUnit, count: row.totalBaseQuantity, totalBaseQuantity: row.totalBaseQuantity }], person, recordedBy: operator, employeeId, time, ...attribution });
   }
@@ -245,7 +249,7 @@ export function settleOrder(s, order, data, person, time, execution = { mode: 'd
   const identity = paymentExecution(s, 'payment.settle', person, time, execution);
   const context = identity.context;
   ({ person, time } = identity);
-  if ((order.giftRequests || []).some(item => item.status === '待确认')) throw new BusinessRejection('还有待确认的赠酒水申请，请先处理');
+  if ((order.giftRequests || []).some(item => item.status === '待确认')) throw new BusinessRejection('还有待确认的赠酒水小吃申请，请先处理');
   const due = outstanding(order), settlement = validateSettlementPayments(data.payments, due, data.differenceType, data.differenceNote);
   appendPaymentRecords(s, order, settlement.payments, 'settlement', identity);
   preserveRounding(order);
@@ -260,7 +264,7 @@ export function settleOrder(s, order, data, person, time, execution = { mode: 'd
 export function payOrder(s, order, data, person, time, execution = { mode: 'demo' }) {
   const identity = paymentExecution(s, 'payment.settle', person, time, execution);
   ({ person, time } = identity);
-  if ((order.giftRequests || []).some(item => item.status === '待确认')) throw new BusinessRejection('还有待确认的赠酒水申请，请先处理');
+  if ((order.giftRequests || []).some(item => item.status === '待确认')) throw new BusinessRejection('还有待确认的赠酒水小吃申请，请先处理');
   const due = outstanding(order), settlement = { payments: validatePayments(data.payments, due), rounding: 0, differenceType: '', differenceNote: '', needsReview: false };
   appendPaymentRecords(s, order, settlement.payments, 'settlement', identity);
   preserveRounding(order);
@@ -316,7 +320,7 @@ export function applyCredit(s, order, data, person, time, execution = { mode: 'd
     person = context.actorSnapshot?.displayName ?? null;
     time = context.dbNow;
   } else need(s, ['开单员','收银员','服务员','库管','店长','老板'], 'credit.apply');
-  if ((order.giftRequests || []).some(item => item.status === '待确认')) throw new BusinessRejection('还有待确认的赠酒水申请，请先处理');
+  if ((order.giftRequests || []).some(item => item.status === '待确认')) throw new BusinessRejection('还有待确认的赠酒水小吃申请，请先处理');
   const phoneValue = String(data.phone || '').trim(), name = String(data.name || '').trim().slice(0,30);
   if (!phoneValue && !name) throw new BusinessRejection('手机号和顾客姓名至少填写一个');
   if (phoneValue) phone(phoneValue);

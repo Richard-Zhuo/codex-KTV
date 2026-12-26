@@ -35,7 +35,7 @@ function catalogManagementPanel() {
 function systemManagementPage() {
   if (!allowedPermission('backend.view')) return '<p>当前身份没有系统管理后台权限，请切换管理员或由管理员分配“进入系统管理后台”权限。</p>';
   const identityManagement=allowed(['管理员'])?`<div class="section-title"><h2>员工身份与具体权限</h2><span>管理员专用</span></div>${permissionCards()}`:'<div class="empty">当前身份可以进入系统管理后台，但没有可调整的系统配置。业务审核请返回员工系统的“待办”。</div>';
-  return `<p class="eyebrow">系统管理后台</p><h1>系统管理</h1><p class="muted">这里只提供身份权限和商品目录等系统管理能力，不承载挂账、赠酒、房间恢复、库存、客诉、交班或营业报表等日常营业工作。</p>${catalogManagementPanel()}${identityManagement}<div class="tip"><span>i</span><div><b>当前仍是单机演示</b><p>目录、套餐和价格保存在本机 localStorage；尚未接入 PostgreSQL，也不代表生产数据管理或独立审计已经完成。</p></div></div>`;
+  return `<p class="eyebrow">系统管理后台</p><h1>系统管理</h1><p class="muted">这里只提供身份权限和商品目录等系统管理能力，不承载挂账、赠酒水小吃、房间恢复、库存、客诉、交班或营业报表等日常营业工作。</p>${catalogManagementPanel()}${identityManagement}<div class="tip"><span>i</span><div><b>当前仍是单机演示</b><p>目录、套餐和价格保存在本机 localStorage；尚未接入 PostgreSQL，也不代表生产数据管理或独立审计已经完成。</p></div></div>`;
 }
 
 // Phase 8 清理：本模块原有两个从未被调用的死渲染函数（库存通知、交班历史），

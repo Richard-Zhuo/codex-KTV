@@ -7,8 +7,8 @@ import { priceCategory } from './catalog-pricing.js';
 // rules.js 仅导出 OTHER_CHARGE_CATEGORIES／bonusAllowance／initialState／transact，
 // 并保留订单内联分支（otherCharge／gift／exchange／serveExtra）与身份/目录命令。
 import { BusinessRejection } from './shared/business-error.js';
-import { DEFAULT_CATALOG, cloneCatalog, mergeCatalog, assertCatalogPackagePrices, product, saleOption, inventoryProducts, consumableProducts, categoryLabel, productIdOf } from './catalog.js';
-import { need, recordInventoryChange, submitStock, submitConsumableStock, decideInventory } from './inventory.js';
+import { hasDrinkPurchase, DEFAULT_CATALOG, cloneCatalog, mergeCatalog, assertCatalogPackagePrices, product, saleOption, inventoryProducts, consumableProducts, categoryLabel, productIdOf } from './catalog.js';
+import { consumeNuts, need, recordInventoryChange, submitStock, submitConsumableStock, decideInventory } from './inventory.js';
 import { submitSale, submitRetailSale, collectPayment, settleOrder, payOrder, decideRounding, applyCredit, decideCredit, submitRepay, decideRepayment } from './sales.js';
 import { canExchange, release, openRoom, reserveRoom, cancelReservation, cleanRoom, markRoomIssue, clearRoomIssue, decideRoomIssue } from './rooms.js';
 import { submitDeposit, withdrawDeposit } from './deposits.js';
@@ -54,6 +54,41 @@ function grantBonus(state, order, productId, halves, source, time, requestedBy, 
   order.bonusGifts.push({ id: giftId, product: productId, productId, ...snapshot, halves, bottles, drinks: [{ id: ++state.serial, product: productId, productId, productNameSnapshot: snapshot.productNameSnapshot, baseUnitSnapshot: snapshot.baseUnitSnapshot, count: bottles, totalBaseQuantity: bottles }], source, person: context ? context.principalId : effectiveUser(state).name, requestedBy: requestedBy || (context ? context.actorSnapshot?.displayName ?? null : effectiveUser(state).name), time,
     ...(context ? { actualActorPrincipalId: context.principalId } : {}) });
 }
+function grantPortions(state, order, snapshot, requestedBy, person, time, execution) {
+  const context = execution.mode === 'trusted' ? execution.context : null;
+  const id = ++state.serial;
+  if (snapshot.productId === 'nuts')
+    consumeNuts(state, snapshot.portions, '赠酒水小吃', time, { orderId: order.id, giftId: id }, execution);
+  (order.bonusGifts ??= []).push({ ...snapshot, id, requestedBy, person: context?.principalId ?? person,
+    source: '赠酒水小吃', time, drinks: [{ id: ++state.serial, product: snapshot.productId,
+      productId: snapshot.productId, productNameSnapshot: snapshot.productNameSnapshot,
+      baseUnitSnapshot: '份', count: snapshot.portions, totalBaseQuantity: snapshot.portions }],
+    ...(context ? { actualActorPrincipalId: context.principalId } : {}) });
+}
+
+function requestPortions(state, order, p, count, person, time, execution) {
+  quantity(count);
+  if (order.kind !== 'room' || !hasDrinkPurchase(order, state.catalog))
+    throw new BusinessRejection('请先在当前房间增购酒水，才能赠送花生瓜子或果盘');
+  const option = saleOption(p, 'single');
+  if (p.active === false || !p.sellable || option.baseQuantity !== 1 ||
+      !Number.isSafeInteger(option.priceCents * count)) throw new BusinessRejection('赠品规格或数量无效');
+  const snapshot = portions => ({ product: p.id, productId: p.id, portions,
+    ...productSnapshot(state.catalog, p.id, portions, { saleOptionId: 'single',
+      saleOptionNameSnapshot: option.name, saleQuantity: portions, baseQuantityPerSaleUnit: 1,
+      totalBaseQuantity: portions, referenceValueCents: portions * option.priceCents, snapshotStatus: 'current' }) });
+  if (p.id === 'nuts' && !order.bonusGifts?.some(g => productIdOf(g) === 'nuts')) {
+    grantPortions(state, order, snapshot(1), person, person, time, execution);
+    count--;
+  }
+  if (!count) return;
+  const context = execution.mode === 'trusted' ? execution.context : null;
+  (order.giftRequests ??= []).push({ ...snapshot(count), id: ++state.serial, status: '待确认',
+    requestedBy: person, requestedById: context ? '' : state.user,
+    ...(context ? { submittedByPrincipalId: context.principalId } : {}),
+    submittedAt: time, time, decidedBy: '', decidedAt: '', decisionNote: '' });
+}
+
 // Gift submission shares the original allowance, stock and pending-review rules.
 function executeGift(s, data, person, time, execution = { mode: 'demo' }) {
   if (!execution || !['demo', 'trusted'].includes(execution.mode)) throw TypeError('赠酒执行模式无效');
@@ -63,9 +98,11 @@ function executeGift(s, data, person, time, execution = { mode: 'demo' }) {
   else need(s, ['开单员','服务员','店长','老板'], 'order.gift');
   const order = s.orders.find(order => order.id === data.order);
   if (!order || order.status !== '营业中') throw new BusinessRejection('账单已变化，请返回房间重新查看');
-  quantity(data.halves);
   const p = product(data.productId || data.product, s.catalog);
-  if (!p.openingGiftEligible || p.selectionOnly) throw new BusinessRejection('该商品不参与赠酒水规则');
+  if (p.id === 'nuts' || p.id === 'fruit')
+    return requestPortions(s, order, p, data.count, person || context?.principalId, time, execution);
+  quantity(data.halves);
+  if (!p.openingGiftEligible || p.selectionOnly) throw new BusinessRejection('该商品不参与赠酒水小吃规则');
   const halfOption = saleOption(p, 'half');
   const allowance = bonusAllowance(order, p.id);
   if (!allowance.purchased) throw new BusinessRejection('请先增购对应酒水');
@@ -84,7 +121,7 @@ function executeGiftDecision(s, action, data, person, time, authorizeReviewer, e
   const order = s.orders.find(order => order.id === data.order);
   if (!order || order.status !== '营业中') throw new BusinessRejection('账单已变化，请返回房间重新查看');
   const request = (order.giftRequests || []).find(item => item.id === data.request);
-  if (!request || request.status !== '待确认') throw new BusinessRejection('赠酒水申请已处理');
+  if (!request || request.status !== '待确认') throw new BusinessRejection('赠酒水小吃申请已处理');
   let selfReview;
   if (context) {
     const applicant = request.submittedByPrincipalId;
@@ -100,6 +137,16 @@ function executeGiftDecision(s, action, data, person, time, authorizeReviewer, e
   if (action === 'rejectGift' && !decisionNote) throw new BusinessRejection('请填写驳回原因');
   request.status = action === 'approveGift' ? '已批准' : '已驳回'; request.decidedBy = person; request.decidedAt = time; request.decisionNote = decisionNote; request.selfReviewAuthorized = selfReview;
   if (context) request.decidedByPrincipalId = context.principalId;
+  if (action === 'approveGift' && ['nuts', 'fruit'].includes(request.product)) {
+    quantity(request.portions);
+    const { product, productId, productNameSnapshot, categorySnapshot, categoryLabelSnapshot,
+      baseUnitSnapshot, portions, saleOptionId, saleOptionNameSnapshot, saleQuantity,
+      baseQuantityPerSaleUnit, totalBaseQuantity, referenceValueCents, snapshotStatus } = request;
+    return grantPortions(s, order, { product, productId, productNameSnapshot, categorySnapshot,
+      categoryLabelSnapshot, baseUnitSnapshot, portions, saleOptionId, saleOptionNameSnapshot,
+      saleQuantity, baseQuantityPerSaleUnit, totalBaseQuantity, referenceValueCents, snapshotStatus },
+      request.requestedBy, person, time, execution);
+  }
   if (action === 'approveGift') grantBonus(s, order, request.product, request.halves, '老板／店长确认赠送', time, request.requestedBy, execution);
 }
 // 目录命令的私有业务校验；demo 与 trusted 共用原规则。

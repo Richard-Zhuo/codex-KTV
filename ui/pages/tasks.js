@@ -45,7 +45,7 @@ function expenseReviewCards() {
 
 function giftRequestCards() {
   const rows=ctx.state.orders.flatMap(o=>(o.giftRequests||[]).filter(request=>request.status==='待确认').map(request=>({o,request})));
-  return rows.map(({o,request})=>`<article class="panel"><div class="split"><h3>${o.room} · ${esc(request.productNameSnapshot || product(request.productId || request.product).name)}</h3><span class="badge">待确认</span></div><p>${request.halves} 个半打，共 ${request.bottles} 支 · 申请人 ${esc(request.requestedBy)}</p>${allowedPermission('gift.approve')&&canReviewSubmission(request)?btn('进入账单处理','order',`data-id="${o.id}"`):reviewPermissionHint(request)||'<span class="badge">需要赠酒水审核权限</span>'}</article>`).join('') || '<p class="muted">暂无超额赠酒水申请。</p>';
+  return rows.map(({o,request})=>`<article class="panel"><div class="split"><h3>${o.room} · ${esc(request.productNameSnapshot || product(request.productId || request.product).name)}</h3><span class="badge">待确认</span></div><p>${request.portions ? request.portions + ' 份' : request.halves + ' 个半打，共 ' + request.bottles + ' 支'} · 申请人 ${esc(request.requestedBy || request.submittedByPrincipalId)}</p>${allowedPermission('gift.approve')&&canReviewSubmission(request)?btn('进入账单处理','order',`data-id="${o.id}"`):reviewPermissionHint(request)||'<span class="badge">需要赠酒水小吃审核权限</span>'}</article>`).join('') || '<p class="muted">暂无赠酒水小吃申请。</p>';
 }
 
 function roundingReviewCards() {
@@ -110,7 +110,7 @@ function taskCenterPage() {
     creditApproval:['挂账审批','按金额对应的店长或老板权限处理。',creditApprovalCards],
     creditRepayment:['挂账回款审核','批准后才扣减欠款并计入实收。',repaymentReviewCards],
     rounding:['特殊差额审核','核实特殊少收原因，不改写已完成账单。',roundingReviewCards],
-    gift:['超额赠酒水审核','待确认赠送会阻止结账或挂账。',giftRequestCards],
+    gift:['赠酒水小吃审核','待确认赠送会阻止结账或挂账。',giftRequestCards],
     roomRecovery:['房间恢复审核','故障标记立即生效，恢复为空房才需审核。',roomIssueReviewCards],
     inventory:['库存盘点审核','批准后才改变酒水或消耗品账面数量。',inventoryReviewCards],
     incident:['客诉／异常恢复审核','处理结果批准后才转为完成。',incidentResolutionReviewCards],

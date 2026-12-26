@@ -89,7 +89,7 @@ test('Phase 7 前测：点击事件动作清单完整冻结', () => {
   const clickBody = sources.slice(clickStart, submitStart);
   const actions = new Set();
   for (const m of clickBody.matchAll(/a==='([a-zA-Z]+)'/g)) actions.add(m[1]);
-  const expected = ['close','retryRecovery','toggleTheme','autoTheme','nav','home','goReviewTasks','expenses','procurement','incidents','backMine','addExpense','addProcurement','addIncident','approveExpense','rejectExpense','reviewRoomIssue','rejectRoomIssueDialog','filter','room','markRoomIssueMenu','requestRoomRecovery','open','openDirty','reserve','reserveFuture','cancelReservation','order','sale','startRetail','staffBooking','staffSale','otherCharge','gift','exchange','serveExtra','collect','checkout','credit','clearSignature','step','addInitialMix','removeInitialMix','addSaleItem','removeSaleItem','addCatalogSaleOption','removeCatalogSaleOption','addPayment','removePayment','addDepositItem','removeDepositItem','identity','clock','deposit','withdraw','editPermissions','editCatalogProduct','createCatalogProduct','editCatalogPackage','resolveIncident','reviewIncidentResolution','rejectIncidentResolutionDialog','approveGift','rejectGift','reviewRounding','rejectRoundingDialog','review','reject','repay','reviewRepayment','rejectRepaymentDialog','inventory','stock','consumableStock','reviewInventory','rejectInventoryDialog','handover','guide','reset'];
+  const expected = ['close','dialogBack','retryRecovery','toggleTheme','autoTheme','nav','home','goReviewTasks','expenses','procurement','incidents','backMine','addExpense','addProcurement','addIncident','approveExpense','rejectExpense','reviewRoomIssue','rejectRoomIssueDialog','filter','room','markRoomIssueMenu','requestRoomRecovery','open','openDirty','reserve','reserveFuture','cancelReservation','order','sale','startRetail','staffBooking','staffSale','otherCharge','gift','exchange','serveExtra','collect','checkout','credit','clearSignature','step','addInitialMix','removeInitialMix','addSaleItem','removeSaleItem','addCatalogSaleOption','removeCatalogSaleOption','addPayment','removePayment','addDepositItem','removeDepositItem','identity','clock','deposit','withdraw','editPermissions','editCatalogProduct','createCatalogProduct','editCatalogPackage','resolveIncident','reviewIncidentResolution','rejectIncidentResolutionDialog','approveGift','rejectGift','reviewRounding','rejectRoundingDialog','review','reject','repay','reviewRepayment','rejectRepaymentDialog','inventory','stock','consumableStock','reviewInventory','rejectInventoryDialog','handover','guide','reset'];
   assert.deepEqual([...actions].sort(), [...expected].sort(), '点击动作集合必须逐项一致');
 });
 
@@ -177,7 +177,7 @@ test('Phase 7 前测：权限错误与提示文案冻结', () => {
     '审核本人申请需要“允许审核本人申请”权限', '已保存 · 仅为演示记录',
     '已恢复，开始新一轮练习', '另一标签页更新了演示，请重新操作',
     '请由经办员工本人在框内手写签字', '本单没有待收费用', '本单已经收清，无需挂账',
-    '请先增购酒水，再登记赠送', '没有可换出的酒水，瓶装水不能继续换出',
+    '请先在当前房间增购酒水，才能赠送酒水或小吃', '没有可换出的酒水，瓶装水不能继续换出',
     '当前没有可销售商品', '至少保留一种商品', '至少保留一种酒', '至少保留一笔付款',
     '至少保留一种销售规格', '至少保留一种酒水', '请先减少一种酒水的支数',
     '这条客诉／异常已经不存在', '当前没有营业中的账单', '当前没有可标记异常的房间',
@@ -187,7 +187,7 @@ test('Phase 7 前测：权限错误与提示文案冻结', () => {
     '图片正在读取，请稍后再保存', '现场照片正在读取，请稍后再提交',
     '房间异常状态已经变化', '该房间恢复申请已经处理',
     '故障标记无需审核，只有恢复为空房需要审核', '这笔报销不在待审批状态',
-    '赠酒水申请已处理', '这笔特殊差额已经处理', '这笔回款申请已经处理',
+    '赠酒水小吃申请已处理', '这笔特殊差额已经处理', '这笔回款申请已经处理',
     '这项客诉／异常恢复申请已经处理', '这笔库存盘点已经处理',
     '全部欠款已有回款申请待审核', '本机记录需要核对',
     '当前没有可用操作', '需要服务员或老板取酒',

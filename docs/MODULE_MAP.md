@@ -1,3 +1,8 @@
+## 套餐配品与弹窗返回
+
+- 组合扣库由 `inventory.js` 的 `consumeNuts` 处理，入口为开房、销售和赠送。参见 `nuts-combo.test.js` 与 `ledger/trusted-gift.test.js`。
+- `ui/shell.js` 管理弹窗层级，`ui/nuts-dialog.test.js` 覆盖返回、销售分类和赠送界面。
+
 ## B5-B2B fixed local root boundary
 
 - backup/oss-acceptance-path.js: single root and fixed config/read/write file mapping.

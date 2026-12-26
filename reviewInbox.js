@@ -27,7 +27,7 @@ export function reviewHistoryRows(state, user, sections = businessReviewSections
     if(reviewed(order.credit,'decisionBy'))add('creditApproval',`${order.room} · 挂账审批`,order.credit.decisionStatus || '已批准',order.credit.decisionAt,'',order.credit.selfReviewAuthorized);
     for(const request of order.creditHistory||[])if(reviewed(request,'decisionBy'))add('creditApproval',`${order.room} · 挂账审批`,request.decisionStatus || '已驳回',request.decisionAt,'',request.selfReviewAuthorized);
     if(reviewed(order.roundingReview))add('rounding',`${order.room} · 特殊差额`,order.roundingReview.status,order.roundingReview.decidedAt,order.roundingReview.decisionNote,order.roundingReview.selfReviewAuthorized);
-    for(const request of order.giftRequests||[])if(reviewed(request))add('gift',`${order.room} · ${request.productNameSnapshot || product(request.productId || request.product).name}赠酒`,request.status,request.decidedAt,request.decisionNote,request.selfReviewAuthorized);
+    for(const request of order.giftRequests||[])if(reviewed(request))add('gift',`${order.room} · ${request.productNameSnapshot || product(request.productId || request.product).name}赠送`,request.status,request.decidedAt,request.decisionNote,request.selfReviewAuthorized);
     for(const request of order.credit?.repaymentRequests||[])if(reviewed(request))add('creditRepayment',`${order.room} · 回款${money(request.amount)}`,request.status,request.decidedAt,request.decisionNote,request.selfReviewAuthorized);
   }
   for(const request of state.inventoryReviews||[])if(reviewed(request)){const label=state.catalog.products.find(item=>item.id===request.product)?.name||request.product;add('inventory',`${label} · 库存盘点`,request.status,request.decidedAt,request.decisionNote,request.selfReviewAuthorized);}

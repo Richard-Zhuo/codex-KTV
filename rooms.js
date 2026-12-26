@@ -9,7 +9,7 @@ import { businessSessionFor } from './shared/business-session.js';
 // productSnapshot／quantity／delegatedEmployee 为模块私有副本（Phase 4 sales.js 同先例）。
 import { BusinessRejection } from './shared/business-error.js';
 import { DEFAULT_CATALOG, roomPackage, assertCatalogPackagePrices, product, saleOptions, productIdOf, categoryLabel } from './catalog.js';
-import { need, recordInventoryChange } from './inventory.js';
+import { consumeNuts, need, recordInventoryChange } from './inventory.js';
 import { slot } from './shared/time.js';
 import { USERS, effectiveUser, requireTrustedPermission, assertTrustedExecutionContext, AuthorizationDenied } from './shared/identity.js';
 
@@ -147,6 +147,10 @@ export function openRoom(s, room, data, person, operator, time, execution = { mo
   } else if (q.bottles) {
     drinks = [{ id: ++s.serial, product: data.beer, productId: data.beer, ...productSnapshot(s.catalog, data.beer, q.bottles), count: q.bottles }];
     recordInventoryChange(s, data.beer, -q.bottles, '开房赠饮', time, {}, execution);
+  }
+  for (const extra of q.extras) {
+    if ((extra.productId || extra.product) === 'nuts' && extra.count)
+      consumeNuts(s, extra.count, '开房套餐配品', time, { orderId: id }, execution, true);
   }
   const resolvedComponents = [
     ...drinks.map(line => productSnapshot(s.catalog, productIdOf(line), line.count, { kind: 'opening-drink', totalBaseQuantity: line.count })),

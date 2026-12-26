@@ -83,7 +83,7 @@ test('counted 语义：建账前流水 counted=false，建账后为 true', () =>
   assert.equal(openingLedger.after, 100);
   // 建账后销售流水 counted=true（开房时的 -24 未建账未扣减，也不会追溯）
   s = apply(s, 'sale', { order: s.orders[0].id, product: 'bw', spec: 'single', count: 1 });
-  const saleEntry = s.ledger.find(entry => entry.orderId === s.orders[0].id);
+  const saleEntry = s.ledger.find(entry => entry.orderId === s.orders[0].id && entry.saleLineId === s.orders[0].sales[0].id);
   assert.equal(saleEntry.counted, true);
   assert.equal(s.inventory.bw.count, 99); // 100 - 销售1；开房赠饮发生在未建账期，不追溯扣减
 });

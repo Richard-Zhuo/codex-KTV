@@ -11,6 +11,25 @@ export function need(state, roles, permission = '') { const user = effectiveUser
 
 export function pendingInventoryReview(state, kind, productId) { return (state.inventoryReviews ||= []).find(request => request.kind === kind && request.product === productId && request.status === '待审核'); }
 
+// 组合品只产生两条子商品流水，不维护组合库存。
+export function stockComponents(id) {
+  return id === 'nuts' ? ['sunflower_seeds', 'peanuts'] : [id];
+}
+
+export function consumeNuts(state, count, source, time, related, execution, opening = false) {
+  if (!Number.isSafeInteger(count) || count <= 0) throw new BusinessRejection('花生瓜子份数无效');
+  const ids = stockComponents('nuts');
+  for (const id of ids) {
+    const p = product(id, state.catalog), balance = state.inventory[id];
+    const uncounted = opening && balance?.count === null;
+    if (!p.inventoryManaged || (!uncounted && !Number.isSafeInteger(balance?.count)))
+      throw new BusinessRejection(p.name + '未建账，请先完成期初盘点');
+    if (balance.count !== null && balance.count < count) throw new BusinessRejection(p.name + '库存不足');
+  }
+  for (const id of ids) recordInventoryChange(state, id, -count, source, time,
+    { ...related, comboProductId: 'nuts' }, execution);
+}
+
 export function recordInventoryChange(state, id, delta, source, time, related = {}, execution = { mode: 'demo' }) {
   if (!execution || !['demo', 'trusted'].includes(execution.mode)) throw TypeError('库存流水执行模式无效');
   const context = execution.mode === 'trusted' ? assertTrustedExecutionContext(execution.context) : null;

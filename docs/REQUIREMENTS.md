@@ -336,7 +336,7 @@ Meituan production redemption = NOT ENABLED。Fake Gateway 仅用于显式隔离
 - 当前系统后台只提供已经实现的员工身份与具体权限管理，以及本阶段明确加入的商品、套餐和当前价格维护；不因本轮扩展会员、营销、跨店、企业微信或独立审计等能力。
 - 商品、套餐和当前价格维护统一使用最小 `catalog.manage` 权限；该权限与日常营业审核权限解耦。
 - 员工系统可按单个员工补录订房和房间商品增购，同时保存业务归属员工与实际登记人。独立零售由 `retail.sale` 控制；商品销售归属优先读取销售行的 `employeeId`／`person`，`recordedBy` 表示实际登记人。
-- 挂账回款、特殊差额、超额赠酒水、房间恢复、库存盘点和客诉／异常恢复需要对应审核权限。审核本人提交的申请时，还必须有自审附加授权（当前演示以 `review.self` 表达），并记录是否经授权自审；超额免零还须遵守下文的真人限制，不能仅凭通用 `review.self` 扩大自批范围。
+- 挂账回款、特殊差额、赠酒水小吃、房间恢复、库存盘点和客诉／异常恢复需要对应审核权限。审核本人提交的申请时，还必须有自审附加授权（当前演示以 `review.self` 表达），并记录是否经授权自审；超额免零还须遵守下文的真人限制，不能仅凭通用 `review.self` 扩大自批范围。
 - 挂账审批和大额报销审批同样属于员工系统中的日常营业审核，继续使用各自既有具体权限和事务规则。
 - 故障／维护标记提交照片或文字后立即生效，无需另一人审核；恢复空房才进入审核。
 - 正式 approveRoomIssue／rejectRoomIssue 只从已锁账本中的对应恢复申请读取 submittedByPrincipalId，具体权限为 room.issue.approve；本人审核还必须有 review.self。payload 的申请人、selfReview 或 approver 不提供授权。缺少可信申请人 principal 的旧申请不根据姓名、演示 ID 或员工关联推断，批准／驳回均停写拒绝且不占操作键。决定保存 decidedByPrincipalId 与冻结 dbNow；decidedBy 仅为可信显示快照，无可信显示名时为 null。原房态、证据、批准及驳回规则保持。
@@ -380,7 +380,8 @@ Meituan production redemption = NOT ENABLED。Fake Gateway 仅用于显式隔离
 - 正式 serveExtra／otherCharge 的实际操作者、具体权限与时间只取 session 重验后的 trusted context，分别沿用 order.serveExtra／order.sale；两动作没有员工归属，不借员工或请求身份获得授权。serveExtra 保持标记配品已上，不再次扣库存或重算套餐；otherCharge 保持原金额、类别和营业中账单校验。新记录保存稳定 principal 字段及当时数据库时间，历史记录、商品快照、付款和房态不改写；授权拒绝不占操作键，有效原 actor 撤权后仍可取回旧终态。
 - 套餐、付费增购和已赠酒水均可按支 1:1 换酒，只允许同级或向下、可部分换，原收费金额不变；瓶装水不可换出。
 - 正式 exchange 只从 session 重验后的 trusted context 取得 order.exchange 权限、实际操作者及冻结 dbNow；两笔库存流水和换酒记录均使用该来源。原动作没有员工归属，不重选或改写历史归属员工，不借员工身份授权。原商品、数量、库存、目标行快照及成交金额规则保持，两步库存与订单变更必须整体原子提交，失败无半笔；授权拒绝不占操作键，撤权后的有效原 actor 仍能取回旧终态。
-- 同一种可按打销售的酒水每增购 24 支，可直接赠对应酒水半打；超出额度进入赠酒审核。赠送不增加应收，待审核申请会阻止结账或挂账。
+- 同一种可按打销售的酒水每增购 24 支，可直接赠对应酒水半打；超出额度进入赠酒水小吃审核。赠送不增加应收，待审核申请会阻止结账或挂账。
+- 当前营业房单有啤酒、饮料、汽水或瓶装水增购后，才可申请按份赠送。开房赠饮不计。花生瓜子累计首份免审，其余份数及全部果盘都须审批。批准后发放，驳回不扣库。按申请时单份价格记录参考价值。
 - 正式 trusted gift 只从 session context 取得 order.gift、actual actor 和冻结 dbNow；新超额 giftRequest 保存 submittedByPrincipalId，requestedBy 仅为可信显示快照（当前 null），requestedById 留空，不借演示 ID 或 payload 推断申请人。原赠酒没有员工归属输入，不重选或改写订单的 credited employee；显式 creditedEmployeeId 保持 Stage 2A 的非代录拒绝规则。额度内赠送／超额待确认、商品／数量、库存 counted 与 null／0、规格／参考值快照以及不增加应收的语义保持。权限不足不占操作键，撤权后的有效原 actor 可重放既有终态；赠酒审批的稳定身份边界见下一条。
 - 正式 approveGift／rejectGift 只按锁定 ledger state 的 giftRequest.submittedByPrincipalId 判断申请人；两动作均需 gift.approve，本人还需 review.self。payload 中的 applicant／submittedByPrincipalId／selfReview／approver、旧姓名／演示 ID／员工关联不能作为授权事实；legacy 缺少可信稳定 principal 时两动作都拒绝、不占操作键。决定保存 decidedByPrincipalId，decidedBy 仅为可信显示快照（当前 null），decidedAt 只用冻结 dbNow；原批准／驳回、库存、数量、商品与历史快照语义保持。有效原 actor 撤权后仍可重放旧终态，新 key 使用当前权限；SQL 故障整体回滚。不增加岗位或 policy attribute 限制。
 
@@ -391,7 +392,7 @@ Meituan production redemption = NOT ENABLED。Fake Gateway 仅用于显式隔离
 - 商品使用稳定 `id`（当前已有 `bw`、`xl_white` 等），本阶段不增加与 `id` 重复的 `sku` 字段。商品至少包含：名称、分类、`baseUnit`、`saleOptions`、`inventoryManaged`、`sellable`、`manualPriceAllowed`、`exchangeLevel`、`openingGiftEligible`、`active` 和 `sortOrder`。
 - `baseUnit` 是库存基础单位；`saleOptions` 表达销售规格，每个规格至少保存稳定规格 ID、名称、每个销售单位对应的基础数量和当前价格分。库存始终按基础单位计量，例如整打销售的 `baseQuantity` 为 12，库存扣减 12 支，不通过价格、等级或固定数字在业务逻辑中推导。
 - 套餐有稳定 ID、名称、房型／时段、当前套餐售价、基础房费、赠饮参考值、固定配品和启停状态；套餐定义还必须表达赠饮数量及允许选择的商品范围。套餐本身不保存 `affectsInventory`，也不直接保存库存。
-- 套餐定义与客人最终选择分开。开房时必须把实际选择保存为订单的 `resolvedComponents`，至少包括 `productId`、商品名称快照、基础数量和基础单位快照；库存只对最终组成中 `inventoryManaged === true` 的商品按基础数量扣减。以后修改套餐允许选择范围不得重新解析历史订单。
+- 套餐定义与客人最终选择分开。开房时必须把实际选择保存为订单的 `resolvedComponents`，至少包括 `productId`、商品名称快照、基础数量和基础单位快照；库存按最终组成扣减，花生瓜子先拆为等份瓜子、花生，再按子商品扣减。以后修改套餐允许选择范围不得重新解析历史订单。
 - 房费仍属于房型／时段报价规则，代驾和其他临时费用仍是订单独立收费项目；统一商品目录不要求把房费或自由收费伪装成库存商品。套餐配品可以作为不可直接销售的组合组成记录，但不因此获得商品售价。
 - 付费销售订单行必须同时保存商品 ID、商品名称／分类／基础单位快照、销售规格 ID 和名称快照、`saleQuantity`、`baseQuantityPerSaleUnit`、`totalBaseQuantity`、`pricePerSaleUnitCents` 和 `amountCents`。这里的价格是一个销售规格的成交价，不表示一个库存基础单位的价格。
 - 套餐开房订单保存套餐 ID、名称、套餐价格、基础房费、套餐赠饮参考值和 `resolvedComponents`；历史订单和历史报表不得只通过商品 ID 或套餐 ID 读取当前目录价格。
@@ -444,7 +445,8 @@ Meituan production redemption = NOT ENABLED。Fake Gateway 仅用于显式隔离
 ## 已确认：库存、支出、采购与客诉
 
 - 已有开房赠饮在未建账时可沿用旧流程记录未计账流水；付费商品销售必须先建账并通过库存校验。从明确的期初盘点开始管理，不追扣历史赠饮流水。
-- 默认盘点 24 项。`state.inventory` 管理 6 款啤酒、9 款饮料汽水及瓶装水、5 款香烟槟榔和分开售卖的瓜子、花生（每份 3 元）。`state.consumables` 管理纸巾和吸管，冰块不盘点。果盘单点每份 20 元，不计库存。套餐固定果盘和花生瓜子不另收费、不扣单卖库存。
+- 默认盘点 24 项。`state.inventory` 管理 6 款啤酒、9 款饮料汽水及瓶装水、5 款香烟槟榔和分开售卖的瓜子、花生（每份 3 元）。`state.consumables` 管理纸巾和吸管，冰块不盘点。果盘单点每份 20 元，不计库存。瓜子、花生、果盘、花生瓜子同属套餐配品。花生瓜子单卖每份 6 元，每份扣一份瓜子和一份花生，不另建库存。炫赫门每包 22 元，硬中华每包 40 元、每条 400 元（扣 10 包）。
+- 套餐固定配品不另收费。开房按花生瓜子份数联动扣库，未建账的子商品只记未计数流水。花生瓜子付费销售和额外赠送要求两项都已建账。任何一项不足则整笔回滚。
 - 期初建账和每次盘点都先形成申请，审核通过后才改变账面数量；库管不能绕过审核直接改变库存。
 - 正式 trusted `stock`／`consumableStock` 从锁定账本的 `count === null` 选择 `inventory.opening`，其他余额（包括 `0`）选择 `inventory.adjust`；仅使用 session context 的权限、principal 与冻结数据库时间。新申请保存 `submittedByPrincipalId`，姓名只作可信显示快照，不从 payload 或演示身份推断。原数量、基础单位及待审核语义保持。
 - 正式 trusted `approveInventory`／`rejectInventory` 只从锁定账本中的申请读取 `submittedByPrincipalId`。非本人需 `inventory.approve`，本人另需 `review.self`；缺少可信申请人时两动作均授权拒绝、不占 operationKey，不从姓名、旧演示 ID、员工关联或 payload 推断。两动作保存 `decidedByPrincipalId`，姓名仅作显示快照；批准流水及通知附稳定申请人／审核人 principal。原批准、驳回、null／0、基础单位和数量变化语义不变。
@@ -528,3 +530,7 @@ Production requires an explicit Windows service runtime, direct HTTPS over priva
 ## Production COS offsite backup (candidate 2026-12-25)
 
 The optional COS publisher must consume only a locally verified encrypted backup pair, publish ciphertext before metadata, and verify the full remote byte count and SHA-256 for each object. Use HTTPS, exact version readback when versioning is required, and no DELETE. A failed or cancelled attempt must not advance the recovery point. RPO uses the database snapshot timestamp, not the upload time. Local backup scheduling remains independent and single-flight offsite publication has no queue. HEAD-before-PUT is not an atomic cross-writer exclusion mechanism on a versioned COS bucket; use an exclusive writer and unique backup IDs. Production approval remains subject to real COS and recovery evidence.
+
+### 员工端弹窗导航
+
+一级弹窗仅显示关闭。子弹窗可逐级返回，房间、账单和库存总览按最新状态重绘。实体不存在时关闭。关闭后清空层级，返回不触发提交。
