@@ -266,3 +266,19 @@ body[data-app-entry="staff"] .formal-header-actions{display:flex;flex-direction:
  .brand-online{font-size:12px;gap:3px}
  body[data-app-entry="staff"] .formal-header-actions{max-width:60%}
 }
+
+/* 房态零售卡使用原主按钮的日间绿色／夜间金色强调。 */
+.room-card.retail-card{background:var(--green);color:#fff;border-color:var(--green)}
+.room-card.retail-card .room-top,.room-card.retail-card .room-number,.room-card.retail-card .room-bottom,.room-card.retail-card .room-bottom>b{color:#fff;text-shadow:none}
+[data-theme="dark"] .room-card.retail-card{background:linear-gradient(145deg,#f3dc85,#dfbf52 45%,#b18a27);border-color:#e6c95b;color:#211a0b}
+[data-theme="dark"] .room-card.retail-card .room-top,[data-theme="dark"] .room-card.retail-card .room-number,[data-theme="dark"] .room-card.retail-card .room-bottom,[data-theme="dark"] .room-card.retail-card .room-bottom>b{color:#211a0b;text-shadow:none}
+.room-card.retail-card .room-bottom{gap:4px}
+.room-card.retail-card .room-bottom>span{white-space:nowrap;font-size:15px}
+.page-title-row{align-items:center;min-height:48px}
+.page-title-row h1{font-size:clamp(30px,6vw,38px);line-height:1.15;margin:0;font-weight:750}
+.page-title-row button{min-height:48px}
+.retail-new-button{width:100%;display:block;margin:16px 0;min-height:56px}
+.action-grid.financial-actions,.action-grid.financial-launch-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+.action-grid.financial-actions button:last-child,.action-grid.financial-launch-actions button:last-child{grid-column:auto}
+.action-grid.financial-actions button:only-child,.action-grid.financial-launch-actions button:only-child{grid-column:1/-1}
+.action-grid.financial-actions button,.action-grid.financial-launch-actions button{width:100%;min-height:48px}

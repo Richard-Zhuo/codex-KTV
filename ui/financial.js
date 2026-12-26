@@ -101,7 +101,7 @@ export function financialPanel({reviews=true}={}){
   .map(a=>btn(titles[a],'financialStart','data-kind="'+a+'"')).join('');
  const error=ctx.formal.lastFinancialAction&&ctx.formal.lastError?'<p class="notice" role="alert">'+financialErrorText(ctx.formal.lastError)+'</p>':'';
  return '<section class="financial-section"><div class="section-title"><h2>资金操作</h2><span>以服务器状态为准</span></div>'+error+
- '<div class="action-grid">'+launch+'</div>'+(reviews?'<h3>待我审批的资金申请</h3>'+ (cards(review)||'<p class="muted">暂无合格资金待办。</p>'):'')+
+ '<div class="action-grid financial-launch-actions">'+launch+'</div>'+(reviews?'<h3>待我审批的资金申请</h3>'+ (cards(review)||'<p class="muted">暂无合格资金待办。</p>'):'')+
  '<h3>我的资金申请</h3>'+(cards(own)||'<p class="muted">暂无本人资金申请。</p>')+
  '<details class="panel"><summary>本人执行记录（'+f.results.length+'）</summary>'+f.results.map(r=>'<div class="bill-line"><span>'+esc(({REFUND:'退款',PAYMENT_REVERSAL:'付款冲正',CASH_OUT:'现金取出',CANCEL_ORDER:'撤销订单'})[r.kind])+' · 已执行完成<br><small>人工确认登记 · '+date(r.occurredAt)+'</small></span><b>'+((r.amount??r.amountCents)!==undefined?money(r.amount??r.amountCents):'')+'</b></div>').join('')+'</details></section>';
 }

@@ -117,7 +117,7 @@ function roomMatchesFilter(room) { return ctx.filter === '全部' ? true : ctx.f
 
 function appearanceSettings() {
   const preference = window.ktvAppearance.preference;
-  return `<section class="panel appearance-panel"><div class="split"><div><h3>页面配色</h3><p class="muted">选择日间、夜间或按设备时间自动切换。</p></div><span class="badge">当前${preference==='auto'?'自动':preference==='dark'?'夜间':'日间'}</span></div><label>模式<select id="appearance-preference" aria-label="页面配色模式">${options([['light','日间'],['dark','夜间'],['auto','自动（日出至19:00日间）']],preference)}</select></label><p class="muted">自动模式按本机时间在日出（演示按 06:00）至19:00使用日间，其余时间使用夜间。</p></section>`;
+  return `<section class="panel appearance-panel"><div class="split"><div><h3>页面配色</h3></div><span class="badge">当前${preference==='auto'?'自动':preference==='dark'?'夜间':'日间'}</span></div><label>模式<select id="appearance-preference" aria-label="页面配色模式">${options([['light','日间'],['dark','夜间'],['auto','自动（日出至19:00日间）']],preference)}</select></label></section>`;
 }
 
 function syncAppearanceControls() {

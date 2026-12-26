@@ -9,6 +9,7 @@ import { collected, total } from '../../sales.js';
 import { reservationReminder } from '../../rooms.js';
 import { money } from '../../shared/money.js';
 import { reservationDate } from '../../reporting.js';
+import { businessDateFor } from '../../shared/business-day.js';
 
 const extraLabels = { nuts: '小吃', fruit: '果盘' };
 
@@ -45,13 +46,38 @@ function reservationListMarkup(roomId) {
   return `<div class="panel reservation-list"><b>未来预订</b>${rows.map(reservation=>`<div class="bill-line"><span>${date(reservation.at)} · ${esc(reservation.sessionLabel || '')}<br><small>${esc(reservation.source || '未记录')} · ${esc(employeeDisplay(reservation.person || '未记录'))}</small></span>${allowedPermission('room.reserve')?btn('取消这笔','cancelReservation',`data-room="${roomId}" data-reservation="${reservation.id}"`,'quiet'):'<span class="badge">无预订权限</span>'}</div>`).join('')}</div>`;
 }
 
+// Authorization-scoped original receipts, not order totals or net revenue.
+export function retailReceiptsForBusinessDay(orders, now) {
+  const zone = { timeZone: 'Asia/Shanghai' };
+  try {
+    const day = businessDateFor(now, zone);
+    let amount = 0;
+    for (const order of orders) {
+      if (order.kind !== 'retail') continue;
+      if (!Array.isArray(order.payments)) return null;
+      for (const payment of order.payments) {
+        if (!Number.isSafeInteger(payment.amount) || payment.amount <= 0) return null;
+        if (businessDateFor(payment.occurredAt ?? payment.time, zone) !== day) continue;
+        amount += payment.amount;
+        if (!Number.isSafeInteger(amount)) return null;
+      }
+    }
+    return amount;
+  } catch { return null; }
+}
+
+function retailCard() {
+  if (!allowedPermission('retail.sale') || (ctx.formalEnabled && !allowedPermission('staff.record'))) return '';
+  const amount=retailReceiptsForBusinessDay(ctx.state.orders,ctx.state.clock);
+  const label=amount===null?'待核对':money(amount);
+  return `<article class="room-card retail-card" data-action="nav" data-page="retail" role="button" tabindex="0" aria-label="独立零售，本营业日可见收款 ${label}，查看账单" title="本营业日授权可见原收款（未扣退款、冲正）"><span class="room-top"><span>独立</span></span><strong class="room-number">零售</strong><span class="room-bottom"><b>${label}</b><span>查看账单→</span></span></article>`;
+}
 function roomsPage() {
   const active = ctx.state.rooms.filter(r=>r.status==='营业中').length;
   const reminders = ctx.state.reservations.map(r => reservationReminder(r, ctx.state.clock)).filter(Boolean);
-  const retailEntry = allowedPermission('retail.sale') && (!ctx.formalEnabled || allowedPermission('staff.record'))
-    ? `<div class="retail-entry">${btn('独立零售','startRetail','','primary full')}<p class="muted">无需房间 · 选择商品后确认收款</p></div>` : '';
+  const cards = ctx.state.rooms.filter(roomMatchesFilter).map(roomCard).join('') + retailCard();
   const issueButton = allowedPermission('room.issue') ? btn('标记故障/脏房','markRoomIssueMenu','','secondary') : '';
-  return `<section class="welcome"><div><h1>房态</h1><p>选择包间开始操作</p></div><div class="welcome-icon" aria-hidden="true">♫</div></section>${retailEntry}${reminders.map(r=>`<div class="reservation-alert"><b>预订提醒 · ${r.room}</b><p>${esc(r.sessionLabel)}已到时，仍未开房；这是第 ${r.number} 次整点提醒，请通知预订人员 ${esc(employeeDisplay(r.person))}。</p></div>`).join('')}<section class="summary"><div><strong>${ctx.state.rooms.filter(r=>displayRoomStatus(r)==='空闲'&&!pendingRoomIssueReview(r.id)).length}<small> / ${ctx.state.rooms.length}</small></strong><span>空闲房间</span></div><div><strong>${active}</strong><span>正在营业</span></div>${ctx.formal && !ctx.formal.workspace.sections.orders ? '' : `<div><strong>${money(collected(ctx.state))}</strong><span>${ctx.formal?'当前实收':'练习累计实收'}</span></div>`}</section><div class="section-title"><h2>全部包间</h2><div class="room-section-actions"><span>点击卡片操作</span>${issueButton}</div></div><div class="tabs" role="group" aria-label="房态筛选">${['全部','空闲','营业中','待清洁','已预订','异常'].map(f=>btn(f,'filter',`data-value="${f}"`,ctx.filter===f?'chip chosen':'chip')).join('')}</div><div class="rooms-grid">${ctx.state.rooms.filter(roomMatchesFilter).map(roomCard).join('') || '<p class="empty">目前没有这类房间。</p>'}</div>${ctx.formal && ctx.formal.workspace.financial && ['refundPayment','cancelOrder'].some(a=>ctx.formal.workspace.financial.capabilities[a]?.allowed)?`<section class="panel"><h2>资金操作</h2>${financialOrderActions()}</section>`:''}${ctx.state.orders.filter(o=>o.status==='营业中'&&!ctx.state.rooms.some(r=>r.order===o.id)).map(o=>`<div class="panel"><b>${o.room} · 挂账被驳回，待收款</b>${btn('处理账单','order',`data-id="${o.id}"`)}</div>`).join('')}`;
+  return `<section class="welcome"><div><h1>房态</h1></div><div class="welcome-icon" aria-hidden="true">♫</div></section>${reminders.map(r=>`<div class="reservation-alert"><b>预订提醒 · ${r.room}</b><p>${esc(r.sessionLabel)}已到时，仍未开房；这是第 ${r.number} 次整点提醒，请通知预订人员 ${esc(employeeDisplay(r.person))}。</p></div>`).join('')}<section class="summary"><div><strong>${ctx.state.rooms.filter(r=>displayRoomStatus(r)==='空闲'&&!pendingRoomIssueReview(r.id)).length}<small> / ${ctx.state.rooms.length}</small></strong><span>空闲房间</span></div><div><strong>${active}</strong><span>正在营业</span></div>${ctx.formal && !ctx.formal.workspace.sections.orders ? '' : `<div><strong>${money(collected(ctx.state))}</strong><span>${ctx.formal?'当前实收':'练习累计实收'}</span></div>`}</section><div class="section-title"><h2>全部包间</h2><div class="room-section-actions"><span>点击卡片操作</span>${issueButton}</div></div><div class="tabs" role="group" aria-label="房态筛选">${['全部','空闲','营业中','待清洁','已预订','异常'].map(f=>btn(f,'filter',`data-value="${f}"`,ctx.filter===f?'chip chosen':'chip')).join('')}</div><div class="rooms-grid">${cards || '<p class="empty">目前没有这类房间。</p>'}</div>${ctx.formal && ctx.formal.workspace.financial && ['refundPayment','cancelOrder'].some(a=>ctx.formal.workspace.financial.capabilities[a]?.allowed)?`<section class="panel"><h2>资金操作</h2>${financialOrderActions()}</section>`:''}${ctx.state.orders.filter(o=>o.status==='营业中'&&!ctx.state.rooms.some(r=>r.order===o.id)).map(o=>`<div class="panel"><b>${o.room} · 挂账被驳回，待收款</b>${btn('处理账单','order',`data-id="${o.id}"`)}</div>`).join('')}`;
 }
 
 export {

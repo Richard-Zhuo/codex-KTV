@@ -5,13 +5,15 @@ import { initialState } from '../rules.js';
 const originalWindow = globalThis.window;
 globalThis.window ??= { addEventListener() {} };
 const { ctx } = await import('./context.js');
-const { roomsPage } = await import('./pages/rooms.js');
+const { roomsPage, retailReceiptsForBusinessDay } = await import('./pages/rooms.js');
+const { retailPage } = await import('./pages/retail.js');
 const { retailDialog } = await import('./dialogs/retail.js');
 if (originalWindow === undefined) delete globalThis.window;
 
 const employeeId = '10000000-0000-4000-8000-000000000001';
 function setup(permissions = ['retail.sale', 'staff.record']) {
   ctx.state = initialState();
+  ctx.filter = '全部';
   ctx.state.employees = [{ employeeId, displayName: 'Synthetic employee' }];
   ctx.state.retailBusinessSession = { pricePlanId: 'night-existing-v1' };
   ctx.formalEnabled = true;
@@ -55,12 +57,15 @@ test('room overview offers a direct retail action only with the existing formal 
   setup();
   const before = structuredClone(ctx.state);
   const html = roomsPage();
-  assert.match(html, /class="primary full" data-action="startRetail"[^>]*>独立零售<\/button>/);
-  assert.ok(html.indexOf('data-action="startRetail"') < html.indexOf('全部包间'));
+  assert.match(html, /class="room-card retail-card" data-action="nav" data-page="retail" role="button" tabindex="0"/);
+  const card=html.slice(html.indexOf('class="room-card retail-card"'));
+  assert.match(card,/<span class="room-top"><span>独立<\/span><\/span><strong class="room-number">零售<\/strong><span class="room-bottom"><b>¥0<\/b><span>查看账单→<\/span>/);
+  assert.ok(html.indexOf('class="room-card retail-card"')>html.lastIndexOf('data-action="room"'));
+  assert.doesNotMatch(html,/retail-entry|选择包间开始操作|无需房间 · 选择商品后确认收款|data-action="startRetail"/);
   assert.deepEqual(ctx.state, before);
   for (const grants of [[], ['retail.sale'], ['staff.record']]) {
     ctx.formal.session.permissionIds = grants;
-    assert.doesNotMatch(roomsPage(), /data-action="startRetail"/);
+    assert.doesNotMatch(roomsPage(), /class="room-card retail-card"/);
   }
 }));
 
@@ -111,7 +116,7 @@ test('demo retail keeps its existing employee choice and demo confirmation', () 
   assert.match(f.modal.innerHTML, /name="employee"/);
   assert.match(f.modal.innerHTML, /演示确认/);
   assert.doesNotMatch(f.modal.innerHTML, /creditedEmployeeId/);
-  assert.match(roomsPage(), /data-action="startRetail"/);
+  assert.match(roomsPage(), /class="room-card retail-card" data-action="nav" data-page="retail"/);
 }));
 
 test('正式零售默认选中当前员工，可代录且只列在职员工',()=>withContext(()=>{
@@ -128,4 +133,27 @@ test('正式零售默认选中当前员工，可代录且只列在职员工',()=
   retailDialog();
   assert.match(f.modal.innerHTML,/请选择归属员工/);
   assert.doesNotMatch(f.modal.innerHTML,/停用员工/);
+}));
+
+test('独立零售卡按中国营业日06点及实际收款时间累计，不混入包间',()=>withContext(()=>{
+ setup();
+ const payment=(amount,occurredAt)=>({amount,occurredAt});
+ const orders=[
+  {kind:'retail',businessDate:'2026-12-25',payments:[payment(4000,'2026-12-25T21:59:59Z'),payment(6000,'2026-12-25T22:00:00Z'),payment(6000,'2026-12-26T21:59:59Z'),payment(9000,'2026-12-26T22:00:00Z')]},
+  {kind:'room',payments:[payment(80000,'2026-12-26T06:00:00Z')]},
+  {kind:'retail',payments:[]}
+ ];
+ ctx.state.clock='2026-12-26T21:59:59Z';ctx.state.orders=orders;
+ assert.equal(retailReceiptsForBusinessDay(orders,ctx.state.clock),12000);
+ assert.match(roomsPage(),/class="room-card retail-card"[\s\S]*<b>¥120<\/b><span>查看账单→/);
+ assert.equal(retailReceiptsForBusinessDay(orders,'2026-12-26T22:00:00Z'),9000);
+ assert.equal(retailReceiptsForBusinessDay(orders,'2026-12-25T21:59:59Z'),4000);
+ assert.equal(retailReceiptsForBusinessDay([] ,ctx.state.clock),0);
+ assert.equal(retailReceiptsForBusinessDay([{kind:'retail',payments:[{amount:12000}]}],ctx.state.clock),null);
+}));
+test('零售页全宽入口及精简文案，弹窗标题不变更表单行为',()=>withContext(()=>{
+ setup();const html=retailPage();
+ assert.match(html,/<h1>独立零售<\/h1><button[^>]*class="primary full retail-new-button"[^>]*data-action="startRetail"[^>]*>＋ 新建零售<\/button>/);
+ assert.doesNotMatch(html,/无需开房|库存商品须先完成期初建账|独立零售成交/);
+ const f=dialogFixture();retailDialog();assert.match(f.modal.innerHTML,/<h2 id="modal-title">独立零售<\/h2>/);
 }));

@@ -38,3 +38,31 @@ test('员工页刷新、两行右上角、冲正移至我的、增购时间与�
  assert.match(orders,/saleTime\(line.time\)/);assert.match(orders,/recorderLabel\(line,line.person\)/);
  const {saleTime}=await import('./dialogs/orders.js');assert.equal(saleTime('2026-12-25T17:00:00Z'),'01:00');
 });
+
+test('资金按钮双列且单权限自然全宽，标题放大，配色和存酒文案精简',async()=>{
+ const {financialOrderActions,financialPanel}=await import('./financial.js');
+ const {appearanceSettings}=await import('./context.js');
+ const {depositPage}=await import('./pages/deposits.js');
+ const {searchDeposits}=await import('../deposits.js');
+ const before={...ctx},oldWindow=globalThis.window;
+ try{
+  globalThis.window={ktvAppearance:{preference:'auto'}};
+  const capabilities={refundPayment:{allowed:true},cancelOrder:{allowed:true},cashOut:{allowed:true},reversePayment:{allowed:true}};
+  ctx.formal={session:{principalId:'owner',permissionIds:['deposit.manage']},workspace:{financial:{capabilities,requests:[],results:[]}}};
+  assert.match(financialOrderActions(),/class="action-grid financial-actions"[\s\S]*退款[\s\S]*撤销订单/);
+  assert.match(financialPanel({reviews:false}),/class="action-grid financial-launch-actions"[\s\S]*现金取出[\s\S]*付款冲正/);
+  capabilities.reversePayment.allowed=false;
+  assert.doesNotMatch(financialPanel({reviews:false}),/data-kind="reversePayment"/);
+  const settings=appearanceSettings();assert.match(settings,/页面配色模式/);assert.doesNotMatch(settings,/选择日间、夜间或按设备时间自动切换|自动模式按本机时间在日出/);
+  const deposits=[{id:1,name:'王小明',phone:'13800120318',productNameSnapshot:'百威',count:4},{id:2,name:'李小明',phone:'13900129999',productNameSnapshot:'百威',count:2}];
+  ctx.state={deposits};ctx.searchTerm='0318';assert.deepEqual(searchDeposits(deposits,'0318').map(d=>d.id),[1]);
+  ctx.searchTerm='0012';assert.deepEqual(searchDeposits(deposits,'0012').map(d=>d.id),[1,2]);
+  assert.deepEqual(searchDeposits(deposits,'小明').map(d=>d.id),[1,2]);
+  ctx.searchTerm='王小';const html=depositPage();assert.match(html,/手机号或姓名填写一个即可/);assert.match(html,/<label>手机号或姓名<input/);assert.match(html,/placeholder="例如：0318或王生"/);assert.match(html,/王小明/);assert.doesNotMatch(html,/李小明|手机号或顾客姓名/);
+  const css=readFileSync(new URL('../style.css',import.meta.url),'utf8');
+  assert.match(css,/\.page-title-row h1\{font-size:clamp\(30px,6vw,38px\)/);
+  assert.match(css,/\.action-grid\.financial-actions,\.action-grid\.financial-launch-actions\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(css,/\.action-grid\.financial-actions button:last-child,\.action-grid\.financial-launch-actions button:last-child\{grid-column:auto/);
+  assert.match(css,/\.action-grid\.financial-actions button:only-child,\.action-grid\.financial-launch-actions button:only-child\{grid-column:1\/-1/);
+ }finally{Object.assign(ctx,before);if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;}
+});
