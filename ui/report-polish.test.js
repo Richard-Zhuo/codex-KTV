@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const prior=globalThis.window;globalThis.window??={addEventListener(){}};
+const {presetReportRange,reportQueryFor,orderDetailsMarkup,staffReportMarkup,reportPage}=await import('./pages/reports.js');
+const {ctx}=await import('./context.js');
+if(prior===undefined)delete globalThis.window;
+const staff=[{key:'0',name:'卓老板',bookings:{'特大':1,'大':2,'中':0,'小':1},ordinaryBottles:25,premiumBottles:6,otherSalesCents:600,totalSalesCents:24200}];
+test('快捷营业日起止含今天，跨年及06点边界',()=>{
+ const expected={today:'2026-12-27',yesterday:'2026-12-26',three:'2026-12-25',week:'2026-12-21',month:'2026-11-28',year:'2025-12-28'};
+ for(const [preset,from] of Object.entries(expected)){const range=presetReportRange('2026-12-27',preset);assert.equal(range.from,from);assert.equal(range.through,preset==='yesterday'?from:'2026-12-27');const q=reportQueryFor(range.from,range.through,'Asia/Shanghai');assert.equal(q.paymentInterval.from,new Date(from+'T06:00:00+08:00').toISOString());}
+ assert.deepEqual(reportQueryFor('2026-12-31','2027-01-01','Asia/Shanghai'),{fromBusinessDate:'2026-12-31',toBusinessDate:'2027-01-02',paymentInterval:{from:'2026-12-30T22:00:00.000Z',to:'2027-01-01T22:00:00.000Z'}});
+});
+test('北京时间逐次明细，金额和规格，人员全部与单人模式',()=>{
+ const html=orderDetailsMarkup([{room:'V01',businessDate:'2026-12-26',totalCents:41000,sales:[{name:'百威',quantity:2,unit:'整打',time:'2026-12-25T17:01:00Z',amountCents:23600}],otherCharges:[{name:'小吃',time:'2026-12-25T17:02:00Z',amountCents:600}]}]);
+ assert.match(html,/12\/26 01:01 百威 × 2（整打）/);assert.match(html,/¥236/);assert.match(html,/12\/26 01:02 小吃/);assert.doesNotMatch(html,/商品分类/);
+ assert.match(staffReportMarkup(staff),/卓老板.*¥242/);assert.doesNotMatch(staffReportMarkup(staff),/订房数量|普通啤酒/);
+ const single=staffReportMarkup(staff,'0');assert.match(single,/特大 1 · 大 2 · 中 0 · 小 1/);assert.match(single,/2打 1支/);assert.match(single,/0打 6支/);assert.match(single,/其他销售额/);
+});
+test('正式页面默认今天，只有自选展开日期，且无分类区',()=>{
+ const previous={...ctx};try{const query=reportQueryFor('2026-12-26','2026-12-26','Asia/Shanghai');ctx.state={clock:'2026-12-26T13:00:00Z'};ctx.formal={session:{principalId:'owner',permissionIds:['report.view']},workspace:{businessTimeZone:'Asia/Shanghai'},state:{getState:()=>({snapshot:{revision:57}})},reportRead:{key:JSON.stringify(['owner',57,query]),result:{revision:57,report:{query,complete:true,totals:{},financialFlows:{},staff,exportDetails:{complete:true,orders:[]}}}}};
+ const html=reportPage();assert.match(html,/value="today" selected>今天/);assert.doesNotMatch(html,/name="from"|商品分类/);assert.match(html,/查询报表[\s\S]*导出营业报表/);ctx.formal.reportPreset='custom';assert.match(reportPage(),/name="from"[\s\S]*name="through"/);
+ }finally{Object.assign(ctx,previous);}
+});
+test('顶栏和忘记密码仍是可访问的明确入口，不开放注册',()=>{
+ const css=readFileSync(new URL('../style.css',import.meta.url),'utf8'),staff=readFileSync(new URL('./staff-app.js',import.meta.url),'utf8');
+ assert.match(css,/body\[data-app-entry="staff"\] \.topbar\{flex-wrap:nowrap/);assert.match(css,/\.header-actions button\[data-action="formalLogout"\]\{[^}]*min-height:44px/);assert.match(staff,/data-action="forgotPassword" aria-controls="forgot-password-hint" aria-expanded="false"/);assert.match(staff,/忘记密码请联系卓老板重置/);assert.match(staff,/setAttribute\('aria-expanded','true'\)/);assert.doesNotMatch(staff,/data-action="register"/);
+});

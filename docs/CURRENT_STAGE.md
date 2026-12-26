@@ -1893,3 +1893,8 @@ Stage5B accepted stable base is 25c95f162f4c7d75a52b6843e13590ffda573290. Stage5
 ## Production COS offsite candidate (2026-12-25)
 
 Candidate only, not deployed. Local encrypted-pair publication, rolling observation projection, optional production configuration and service lifecycle integration are implemented. Injected transport tests are not real COS, Windows service identity, RPO or RTO acceptance; those remain unverified. See [requirements](REQUIREMENTS.md) and [development environment](DEVELOPMENT_ENVIRONMENT.md).
+
+
+## 正式报表导出候选（2026-12-27）
+
+开发分支 reports-export-polish-20261227 基于 ce8dd6a：正式报表快捷营业日、逐笔时间、归属筛选、三表 XLSX 及顶栏／忘记密码样式已实现。仍需定向测试、手机实机及 Excel／WPS 打开验收；本轮未部署，也未连接真实账本。

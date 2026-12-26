@@ -216,3 +216,16 @@
 
 /* 员工端易读：保留关键风险提示 */
 body[data-app-entry="staff"] main p,body[data-app-entry="staff"] dialog p{font-size:18px;line-height:1.55} body[data-app-entry="staff"] label,body[data-app-entry="staff"] button{font-size:18px;line-height:1.4} body[data-app-entry="staff"] small{font-size:16px} body[data-app-entry="staff"] .muted{color:var(--text,#354a3d)} [data-theme="dark"] body[data-app-entry="staff"] .muted{color:#e6d8bb}
+
+/* 正式员工顶栏：品牌可收缩，账号和退出按钮保持右侧同一行。 */
+body[data-app-entry="staff"] .topbar{flex-wrap:nowrap;gap:8px}
+body[data-app-entry="staff"] .topbar .brand{min-width:0;flex:1;letter-spacing:0}
+body[data-app-entry="staff"] .topbar .brand>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body[data-app-entry="staff"] .topbar .brand-mark{flex-shrink:0}
+body[data-app-entry="staff"] .header-actions{display:flex;flex-shrink:0;max-width:65%;margin-left:auto;gap:6px}
+body[data-app-entry="staff"] .header-actions .identity{min-width:0;max-width:100%;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-app-entry="staff"] .header-actions .identity .avatar{display:none}
+body[data-app-entry="staff"] .header-actions button[data-action="formalLogout"]{white-space:nowrap;flex-shrink:0;min-height:44px;padding:8px;font-size:16px}
+@media(max-width:600px){body[data-app-entry="staff"] .topbar{padding:12px 8px}body[data-app-entry="staff"] .topbar .brand{font-size:16px;gap:4px}body[data-app-entry="staff"] .topbar .brand-mark{width:32px;height:38px;font-size:24px}body[data-app-entry="staff"] .header-actions .identity{font-size:16px;padding:6px 4px}}
+.staff-auth .forgot-password{min-height:48px;border:2px solid var(--green);font-weight:750}
+body[data-app-entry="staff"] .staff-auth .forgot-password-hint{font-size:22px;font-weight:750;line-height:1.5;text-align:center}

@@ -30,6 +30,8 @@ function staticSpecifiers(source,path){
 
 test('only the two exact safety guards enter the release and case files remain excluded',async t=>{
  for(const path of guards)assert.equal(runtimePath(path),true,path);
+ for(const path of ['ui/report-export.js','http/report-details.js'])assert.equal(runtimePath(path),true,path);
+ assert.equal(runtimePath('ui/report-export.test.js'),false);
  for(const path of ['production/activation-windows.case.js','test-support/runtime-tls.js','rehearsal/artifact.js','shared/example.case.js','example.case.js','test-support/other.js','rehearsal/other.js'])
   assert.equal(runtimePath(path),false,path);
  const fixtures=(await javascriptFiles()).filter(path=>/^(test-support|rehearsal)\//.test(path));

@@ -1,6 +1,7 @@
 import { SessionAuthenticationRequired } from '../ledger/trusted-execution.js';
 import { assertTrustedExecutionContext, requireTrustedPermission } from '../shared/identity.js';
 import { reportViewModel } from '../reporting.js';
+import { projectReportDetails } from './report-details.js';
 
 export function createCurrentSessionReader({ pool, authStore }) {
   if (typeof pool?.getConnection !== 'function' ||
@@ -100,7 +101,7 @@ export function projectStoreSnapshot(head, context) {
 
 
 // Opt-in report projection on the existing snapshot query; never return raw ledger orders.
-export function projectFinancialReport(head, context, query) {
+export function projectFinancialReport(head, context, query, { employees = [] } = {}) {
   assertTrustedExecutionContext(context); requireTrustedPermission(context, 'report.view');
   const exact = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) &&
     Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
@@ -113,6 +114,7 @@ export function projectFinancialReport(head, context, query) {
     query: { fromBusinessDate: query.fromBusinessDate, toBusinessDate: query.toBusinessDate,
       paymentInterval: { from: query.paymentInterval.from, to: query.paymentInterval.to } },
     totals: model.totals, categoryRows: model.categoryRows, sellerRows: model.sellerRows,
+    ...projectReportDetails(head.state, model, query, employees),
     revenue: { orderIds: model.periodOrders.map(o => o.id), cancelledOrderIds: model.cancelledOrders.map(o => o.id),
       ambiguities: model.revenueAmbiguities, complete: model.revenueComplete },
     currentBalances: model.currentBalances, financialFlows: model.financialFlows, cashCounts: model.cashCounts,

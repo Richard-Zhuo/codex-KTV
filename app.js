@@ -1,3 +1,4 @@
+import { exportCurrentReport } from './ui/pages/reports.js';
 import { employeeDisplay } from './ui/context.js';
 // 金碧辉煌 KTV · 演示应用入口（Phase 7 重构后）
 // app.js 仅负责：装配 ctx（启动/注入）、入口路由与事件分发（document/window 监听）。
@@ -40,6 +41,8 @@ ctx.APP_ENTRY = APP_ENTRY; ctx.DEFAULT_PAGE = DEFAULT_PAGE; ctx.page = DEFAULT_P
 ctx.persistence = persistence; ctx.modal = modal; ctx.app = app;
 
 document.addEventListener('change',e=>{
+  if(ctx.formal&&e.target.id==='formal-report-preset'){ctx.formal.reportPreset=e.target.value;ctx.formal.reportStaff='all';ctx.formal.reportRead=null;render();return;}
+  if(ctx.formal&&e.target.id==='formal-report-staff'){ctx.formal.reportStaff=e.target.value;render();return;}
   if(e.target.id==='report-period'){ ctx.reportPeriod=e.target.value; render(); window.scrollTo(0,0); return; }
   // Bug #2 修复：套餐维护对话框中基础房费或赠饮参考值变化时，只读总价同步重算。
   if(e.target.name==='basePriceCents'||e.target.name==='includedValueCents'){
@@ -83,6 +86,7 @@ document.addEventListener('click',async e=>{
     return;
   }
   try {
+    if(FORMAL && a==='exportReport'){exportCurrentReport();return;}
     if(FORMAL && a.startsWith('financial')){financialClick(a,target.dataset);return;}
     if(a==='close'){closeDialogs();return;}
     if(a==='dialogBack'){backDialog();return;}
@@ -251,7 +255,7 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target;
-  if(f.id==='formal-report-range' && ctx.formal){const d=new FormData(f);ctx.formal.reportFrom=String(d.get('from'));ctx.formal.reportThrough=String(d.get('through'));ctx.formal.reportRead=null;render();return;}
+  if(f.id==='formal-report-range' && ctx.formal){const d=new FormData(f);ctx.formal.reportPreset=String(d.get('preset'));if(ctx.formal.reportPreset==='custom'){ctx.formal.reportFrom=String(d.get('from'));ctx.formal.reportThrough=String(d.get('through'));}ctx.formal.reportStaff='all';ctx.formal.reportRead=null;render();return;}
   if(f.id==='search'){ctx.searchTerm=String(new FormData(f).get('query')||'').trim();render();return;}
   if(!f.dataset.form||ctx.busy)return;
   if(photoPending(f))return;

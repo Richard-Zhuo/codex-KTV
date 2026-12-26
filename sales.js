@@ -27,7 +27,7 @@ function quantity(n) { if (!Number.isSafeInteger(n) || n <= 0) throw new Busines
 
 export const total = order => (order.packageBaseCents ?? order.base ?? 0) + (order.packageGiftValueCents ?? order.gift ?? 0) + (order.sales || []).reduce((sum, line) => sum + (line.amountCents ?? line.amount ?? 0), 0) + (order.otherCharges || []).reduce((sum, line) => sum + (line.amountCents ?? line.amount ?? 0), 0);
 // Pending/rejected/ambiguous reviews never reduce the amount still owed.
-function effectiveRoundingCents(order) {
+export function effectiveRoundingCents(order) {
   const records = [...(Array.isArray(order.roundingHistory) ? order.roundingHistory : []), order];
   return records.reduce((sum, record) => {
     const amount = record?.rounding;

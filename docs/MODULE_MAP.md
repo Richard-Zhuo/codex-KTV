@@ -500,3 +500,6 @@ Deployment boundary and packaging: [Stage5C](STAGE5C_DEPLOYMENT_RUNTIME.md). Exa
 - `operations/production-offsite-state.js`: bounded history, permanent latest verified snapshot, RPO view.
 - `production/runtime-config.js`, `production/start.js`, `production/runtime.js`: optional config, startup composition and cancellation before operational writer release.
 - `backup/cos-adapter.test.js`, `backup/production-offsite.test.js`: injected transport and lifecycle tests.
+
+
+正式报表导出：`http/report-details.js` 在 `http/query.js` 的 report.view 门禁之后补充只读订单、员工、支出及资金日投影；`ui/pages/reports.js` 负责区间和员工选择；`ui/report-export.js` 生成三表 OpenXML ZIP，并由 `server.js` 静态白名单提供。定向验证见 [开发环境](DEVELOPMENT_ENVIRONMENT.md)。

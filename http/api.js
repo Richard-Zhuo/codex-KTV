@@ -4,6 +4,7 @@ import { isHttpCommand } from './registry.js';
 import { projectStoreSnapshot, projectFinancialReport } from './query.js';
 import { projectEmployeeWorkspace } from './staff-query.js';
 import { projectAdminSnapshot } from './admin-query.js';
+import { requireTrustedPermission } from '../shared/identity.js';
 
 const forbiddenFields = new Set([
   '__proto__', 'constructor', 'prototype',
@@ -101,15 +102,16 @@ export function createHttpApi(options) {
               const rawHead = await store.readInTransaction(connection);
               const head = options.deviceSnapshot ? await options.deviceSnapshot(connection,rawHead) : rawHead;
               const result = projectStoreSnapshot(head, context);
+              if (reportQuery) requireTrustedPermission(context, 'report.view');
+              const employees = options.employeeStore ?
+                await options.employeeStore.listActiveInTransaction(connection) : [];
               if (reportQuery) {
-                try { result.view.financialReport = projectFinancialReport(head, context, reportQuery).report; }
+                try { result.view.financialReport = projectFinancialReport(head, context, reportQuery, { employees }).report; }
                 catch (error) {
                   if (error instanceof TypeError || error instanceof RangeError) throw new HttpBoundaryError('invalid_input');
                   throw error;
                 }
               }
-              const employees = options.employeeStore ?
-                await options.employeeStore.listActiveInTransaction(connection) : [];
               const workspace = projectEmployeeWorkspace(head.state, context,
                 { employees, serverNow: context.dbNow, businessTimeZone: options.businessTimeZone });
               if (workspace) result.view.workspace = workspace;

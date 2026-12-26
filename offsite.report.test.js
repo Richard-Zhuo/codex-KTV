@@ -92,7 +92,7 @@ test('报表合同：商品分类及销售归属由房单和零售销售行共�
   assert.deepEqual({ ...category }, { '啤酒': 2000, '小吃': 3500 });
   assert.deepEqual({ ...seller }, { '卓益': 2000, '邵老板': 3500 });
   const html = report.page();
-  assert.match(html, /商品分类销售/);
+  assert.doesNotMatch(html, /商品分类销售/);
   assert.match(html, /销售人员归属/);
   assert.match(html, /验收小吃/);
 });

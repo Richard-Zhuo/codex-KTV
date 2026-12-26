@@ -768,3 +768,10 @@ Focused: node --test --test-isolation=none --test-reporter=tap production/runtim
 Optional runtime config `offsiteBackup`: omit or use `{"enabled":false}` to disable. Enable with `enabled:true`, `provider:"tencent-cos"`, COS bucket name including APPID, region (e.g. `ap-shanghai`), prefix (empty or slash-terminated safe segments), and an absolute Git-external `credentialsFile` containing only `secretId`, `secretKey`, optional `sessionToken`. The file is checked at service startup using existing protected-file ACL rules. No per-upload PowerShell. Defaults: `timeoutMs:60000`, `requireVersioning:true`, `maxAgeMs:3600000`; positive integer time limits at most 3600000 ms. Requires enabled backup execution and schedule. The publisher skips new submissions while busy, never queues or deletes. State is `observations.productionOffsite` in `operational-state.json`; history capped at 256; RPO view uses `latestVerified.snapshotCreatedAt`. For an authorized one-off call, import `publishProductionOffsite(result,{adapter,prefix,timeoutMs,signal})` with the existing BACKUP_VERIFIED receipt and `createCosAdapter`; no key input. Real COS and native service validation require separate authorization.
 
 Run each file separately with `node --experimental-test-module-mocks --test --test-isolation=none --test-reporter=tap <file>`: `backup/cos-adapter.test.js`, `backup/production-offsite.test.js`, `production/runtime.test.js`, `production/backup-execution.test.js`, `backup/production-backup.test.js`.
+
+
+### 正式报表导出定向测试（无需生产库）
+
+`npm.cmd test -- ui/report-export.test.js ui/report-polish.test.js ui/ops-polish.test.js ui/formal-entry.test.js http/financial-report.test.js offsite.report.test.js reporting-financial.test.js reporting-ledger.test.js server-static.test.js shared/release-allowlist.test.js entry.test.js`
+
+沙箱 `spawn EPERM` 表示未执行测试体，需在授权的开发环境外复跑。真实手机及 Excel／WPS 打开验收不以源码或 ZIP 结构测试代替。

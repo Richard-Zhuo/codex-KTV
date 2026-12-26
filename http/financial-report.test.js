@@ -156,3 +156,17 @@ test('C2B-P1-01: formal GET preserves unknown drawer amounts as JSON null withou
   assert.deepEqual(damaged,before);assert.deepEqual(await f.memory.read(),ledgerBefore);assert.deepEqual(diagnostics,[]);
  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
+
+test('报表导出只读投影：归属、逐笔销售、真实结账、实际抹零、渠道与费用汇总',()=>{
+ const h=head(),o=h.state.orders[0],at='2026-01-01T12:00:00.000000Z';
+ o.createdAt=at;o.closedAt='2026-01-01T14:30:00.000000Z';o.packageId='room.large.night';
+ o.sales=[{productId:'bw',productNameSnapshot:'百威',categorySnapshot:'beer',priceCategorySnapshot:'ORDINARY_BEER',saleQuantity:2,saleOptionNameSnapshot:'整打',baseQuantityPerSaleUnit:12,totalBaseQuantity:24,amountCents:23600,time:at,employeeId:'e1',person:'卓老板'},{productId:'jbw',productNameSnapshot:'黑金百威',categorySnapshot:'beer',priceCategorySnapshot:'PREMIUM_BEER',saleQuantity:1,saleOptionNameSnapshot:'半打',totalBaseQuantity:6,amountCents:6900,time:at,employeeId:'e1',person:'卓老板'},{productId:'nuts',productNameSnapshot:'花生瓜子',categorySnapshot:'package-component',saleQuantity:1,saleOptionNameSnapshot:'单份',totalBaseQuantity:1,amountCents:600,time:at,employeeId:'e1',person:'卓老板'}];
+ o.otherCharges=[{item:'小吃',amount:500,time:at}];o.rounding=2000;o.roundingType='免零';o.roundingReview={status:'待审核',amount:2000};o.roundingHistory=[{rounding:500,roundingType:'免零',roundingReview:null}];
+ o.bonusGifts=[{drinks:[{productId:'bw',productNameSnapshot:'百威',count:6,baseUnitSnapshot:'支'}]}];
+ h.state.reservations=[{room:'V01',at,status:'已预订',employeeId:'e1',person:'卓老板'},{room:'V01',at,status:'已取消',employeeId:'e1',person:'卓老板'}];
+ h.state.expenses=[{id:1,date:'2026-01-01',amount:2000,nature:'固定支出',status:'已记录',proof:'never-expose-proof'},{id:2,date:'2026-01-01',amount:3000,nature:'资金周转',status:'已记录'},{id:3,date:'2026-01-01',amount:4000,nature:'一次性支出',status:'待老板审批'},{id:4,date:'2026-01-01',amount:5000,nature:'一次性支出',status:'已审批',source:'采购'}];h.state.procurements=[{expenseId:4,amount:5000}];
+ const original=structuredClone(h),r=queries.projectFinancialReport(h,context(['report.view']),query,{employees:[{employeeId:'e1',displayName:'卓老板'}]}).report;
+ const p=r.exportDetails.orders[0];assert.equal(p.roomType,'大');assert.equal(p.closedAt,o.closedAt);assert.equal(p.durationHours,2.5);assert.equal(p.roundingCents,500);assert.equal(p.netReceiptsCents,10000);assert.deepEqual(p.channels,[{method:'现金',amountCents:10000}]);assert.equal(p.sales[0].time,at);assert.equal(p.sales[0].baseQuantity,24);assert.equal(p.gifts[0].quantity,6);
+ assert.deepEqual(r.exportDetails.expenses,[{date:'2026-01-01',amountCents:7000}]);assert.equal(r.staff[0].bookings['小'],1);assert.equal(r.staff[0].ordinaryBottles,24);assert.equal(r.staff[0].premiumBottles,6);assert.equal(r.staff[0].otherSalesCents,600);assert.equal(r.staff[0].totalSalesCents,31100);assert.doesNotMatch(JSON.stringify(r.exportDetails),/never-expose/);assert.deepEqual(h,original);
+ delete o.closedAt;assert.equal(queries.projectFinancialReport(h,context(['report.view']),query).report.exportDetails.orders[0].durationHours,null);
+});
