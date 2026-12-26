@@ -5,6 +5,25 @@ import { digestSessionToken, issueSessionToken } from './session-token.js';
 import { createMemoryLoginRateLimiter } from './rate-limit.js';
 import { createAuthService } from './service.js';
 
+test('登录员工只能使用原密码修改本人凭据，全部旧会话失效',async()=>{
+  const id='00000000-0000-4000-8000-000000000001',digest=Buffer.alloc(32,8);
+  let credential=await derivePassword('original-password'),version='1',revoked=[];
+  const sessions=['session-a','session-b'],events=[];
+  const tx={locateSessionByDigest:async()=>({principalId:id,sessionId:sessions[0]}),
+    lockAccount:async()=>({principalId:id,enabled:true,credentialVersion:version,policyAttributesConfigured:false}),
+    lockSessionById:async()=>({principalId:id,sessionId:sessions[0],tokenDigest:digest,credentialVersion:'1',revoked:revoked.includes(sessions[0]),idleExpiresAt:'2099-01-01T00:00:00.000000Z',absoluteExpiresAt:'2099-01-02T00:00:00.000000Z'}),
+    listGrants:async()=>[],listPolicyAttributes:async()=>[],readDbNow:async()=>'2026-12-27T00:00:00.000000Z',
+    listUnrevokedSessions:async who=>{assert.equal(who,id);return sessions;},readLockedCredential:async who=>{assert.equal(who,id);return credential;},
+    replaceCredential:async(who,value)=>{assert.equal(who,id);credential=value;version='2';},revokeSession:async sid=>{revoked.push(sid);return true;},appendEvent:async event=>events.push(event)};
+  const auth=createAuthService({store:{runTransaction:work=>work(tx)},rateLimiter:createMemoryLoginRateLimiter()});
+  assert.equal((await auth.changeSessionPassword({currentPassword:'wrong-password',newPassword:'new-password'},{tokenDigest:digest})).ok,false);
+  assert.equal(version,'1');assert.deepEqual(revoked,[]);
+  assert.equal((await auth.changeSessionPassword({principalId:'other',currentPassword:'original-password',newPassword:'new-password'},{tokenDigest:digest})).ok,true);
+  assert.equal(version,'2');assert.deepEqual(revoked,sessions);assert.equal(await verifyPassword('new-password',credential),true);assert.equal(await verifyPassword('original-password',credential),false);
+  await assert.rejects(auth.changeSessionPassword({currentPassword:'new-password',newPassword:'another-password'},{tokenDigest:digest}));
+  assert.doesNotMatch(JSON.stringify(events),/original-password|new-password/);
+});
+
 test('scrypt v1 uses independent salts and constant-time verification', async () => {
   const first = await derivePassword('synthetic-long-password');
   const second = await derivePassword('synthetic-long-password');

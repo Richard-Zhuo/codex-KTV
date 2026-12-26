@@ -132,7 +132,7 @@ for(const id of ['room-issue-photo','expense-proof']){
   test(id+' 共用凭证控件支持预览、关闭、取消、重新选择同图',async t=>{
     browser(t,[1024]);const f=fixture(id);
     const markup=evidencePhotoFields(id,'凭证','proof','proofName');
-    assert.match(markup,/aria-label="取消已选图片" hidden>×/);assert.match(markup,/查看大图/);
+    assert.match(markup,/multiple/);assert.match(markup,/-list/);assert.doesNotMatch(markup,/选择照片后将自动压缩/);
     await preparePhoto(f.input);
     assert.equal(f.cancel.hidden,false);assert.equal(f.preview.disabled,false);assert.equal(f.hint.hidden,false);
     assert.equal(f.status.textContent,'已就绪：前台现场.jpg');
@@ -167,4 +167,26 @@ test('快速更换图片时迟到的处理结果不得覆盖新图',async t=>{
   await earlier;
   assert.equal(f.name.value,'新图.jpg');
   assert.equal(f.submit.disabled,false);
+});
+
+test('四张凭证：多选追加、独立取消及预览、原HTTP上限与账本快照兼容',async t=>{
+  browser(t,[120*1024]);const f=fixture('expense-proof'),originalCreate=document.createElement;
+  const element=()=>({children:[],append(...items){this.children.push(...items);},replaceChildren(){this.children=[];},setAttribute(){}});
+  document.createElement=tag=>tag==='canvas'?originalCreate(tag):element();
+  const list=element(),additional={value:'[]'},originalQuery=f.form.querySelector;
+  f.form.querySelector=key=>key==='#expense-proof-list'?list:key==='#expense-proof-additional'?additional:originalQuery(key);
+  f.input.files=[{...photo,name:'一.jpg'},{...photo,name:'二.jpg'}];await preparePhoto(f.input);
+  f.input.files=[{...photo,name:'三.jpg'},{...photo,name:'四.jpg'}];await preparePhoto(f.input);
+  assert.equal(list.children.length,4);assert.equal(JSON.parse(additional.value).length,3);assert.equal(f.input.value,'');
+  list.children[1].children[0].onclick();assert.equal(f.viewer.open,true);f.close.onclick();assert.equal(f.viewer.open,false);
+  list.children[0].children[1].onclick();assert.equal(f.name.value,'二.jpg');assert.equal(list.children.length,3);
+  f.input.files=[{...photo,name:'五.jpg'}];await preparePhoto(f.input);assert.equal(list.children.length,4);
+  const extra=JSON.parse(additional.value),payload={amount:1200,method:'微信',nature:'一次性支出',description:'凭证',date:'2026-12-26',proof:f.data.value,proofName:f.name.value,proofAdditional:extra};
+  const bytes=Buffer.from(JSON.stringify({operationKey:'four',expectedRevision:0,payload}));assert.ok(bytes.length<HTTP_LIMITS.maxBodyBytes);
+  const req=Readable.from([bytes]);Object.assign(req,{headers:{'content-type':'application/json','content-length':String(bytes.length)}});const body=await readJson(req,HTTP_LIMITS.maxBodyBytes);
+  let s=initialState();s.user='shaoBoss';s=transact(s,'expense',body.payload,'four');
+  s=transact(s,'markRoomIssue',{room:'V01',issueType:'故障',evidencePhoto:f.data.value,evidencePhotoName:f.name.value,evidencePhotoAdditional:extra},'four-room');
+  const snapshot=encodeLedgerSnapshot(s),restored=decodeLedgerSnapshot(snapshot.json,snapshot.checksum);
+  assert.deepEqual(restored.expenses[0].proofAdditional,extra);assert.deepEqual(restored.roomIssueReviews[0].evidencePhotoAdditional,extra);
+  assert.throws(()=>transact(s,'expense',{...payload,proofAdditional:[...extra,extra[0]]},'too-many'),/数量/);
 });

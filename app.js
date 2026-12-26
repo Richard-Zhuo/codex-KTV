@@ -42,6 +42,7 @@ ctx.APP_ENTRY = APP_ENTRY; ctx.DEFAULT_PAGE = DEFAULT_PAGE; ctx.page = DEFAULT_P
 ctx.persistence = persistence; ctx.modal = modal; ctx.app = app;
 
 document.addEventListener('change',e=>{
+  if(e.target.dataset?.stockFilter){const list=e.target.closest('section')?.querySelector('[data-stock-list]');for(const row of list?.querySelectorAll('[data-stock-category]')??[])row.hidden=!!e.target.value&&row.dataset.stockCategory!==e.target.value;return;}
   if(ctx.formal&&e.target.id==='formal-report-preset'){ctx.formal.reportPreset=e.target.value;ctx.formal.reportStaff='all';ctx.formal.reportRead=null;render();return;}
   if(ctx.formal&&e.target.id==='formal-report-staff'){ctx.formal.reportStaff=e.target.value;render();return;}
   if(e.target.id==='report-period'){ ctx.reportPeriod=e.target.value; render(); window.scrollTo(0,0); return; }
@@ -98,6 +99,7 @@ document.addEventListener('click',async e=>{
       toast((preference==='auto'?'已恢复自动：日出至19:00日间，其余时间夜间':`已手动切换${preference==='dark'?'夜间':'日间'}模式`)+(saved?'':' · 本次切换仅在当前页面有效'));
       return;
     }
+    if(FORMAL && a==='changeOwnPassword'){openDialog('修改本人密码',`<label>原密码<input name="currentPassword" type="password" autocomplete="current-password" required></label><label>新密码<input name="newPassword" type="password" autocomplete="new-password" required></label><label>确认新密码<input name="confirmPassword" type="password" autocomplete="new-password" required></label>`,'确认修改','changeOwnPassword');return;}
     if(a==='resetEmployeePassword'&&ctx.formal?.workspace?.canResetEmployeePassword){const employees=ctx.formal.workspace.passwordResetEmployees||[];openDialog('重置员工密码',`<label>员工<select name="employeeId" required>${options(employees.map(e=>[e.employeeId,e.displayName]))}</select></label><label>新密码<input name="newPassword" type="password" autocomplete="new-password" required></label><p class="notice">确认后旧密码和原登录会话立即失效。</p>`,'确认重置','resetEmployeePassword');return;}
     if(a==='nav'&&target.dataset.page==='retail'){if(allowedPermission('retail.sale'))renderDialog(retailBillsDialog);return;}
     if(a==='nav'||a==='home'){ctx.page=a==='home'?ctx.DEFAULT_PAGE:target.dataset.page;render();window.scrollTo(0,0);return;}
@@ -272,6 +274,8 @@ document.addEventListener('submit',async e=>{
   if(photo)photo.disabled=true;
   try{
     const a=f.dataset.form;let d=Object.fromEntries(new FormData(f));
+    for(const key of ['proofAdditional','evidencePhotoAdditional'])if(key in d)d[key]=JSON.parse(d[key]||'[]');
+    if(FORMAL && a==='changeOwnPassword'){try{if(d.newPassword!==d.confirmPassword)throw Error('两次新密码不一致');try{await ctx.formal.client.changePassword(d.currentPassword,d.newPassword);}catch(error){throw Error(error.code==='invalid_input'?'原密码错误或新密码无效，请核对。':'未能确认修改结果，请重新登录核对。');}ctx.modal.close();await ctx.formal.state.reconnect();}finally{for(const key of ['currentPassword','newPassword','confirmPassword'])f.elements[key].value='';}return;}
     if(FORMAL && a==='resetEmployeePassword'){if(!ctx.formal.workspace.canResetEmployeePassword)throw Error('没有重置权限');try{await ctx.formal.client.resetEmployeePassword(d.employeeId,d.newPassword);ctx.modal.close();toast('密码已重置，旧会话已退出');}catch{throw Error('未能确认重置结果，请核对后再操作。');}finally{f.elements.newPassword.value='';}return;}
     if(FORMAL && ['financialDraft','financialConfirm'].includes(a)){await financialSubmit(f);return;}
     if(FORMAL && ['identity','clock','reset','setPermissions'].includes(a)) throw Error('正式员工端不支持演示身份或状态操作');

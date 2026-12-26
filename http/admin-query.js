@@ -101,7 +101,7 @@ export function projectAdminSnapshot(head, context) {
   add('room.issue.approve', 'roomRecovery',
     rows(state.roomIssueReviews).filter(item => item.status === '待审核'),
     item => pick(item, ['id', 'room', 'fromStatus', 'requestedStatus',
-      'issueType', 'evidenceText', 'evidencePhoto', 'evidencePhotoName',
+      'issueType', 'evidenceText', 'evidencePhoto', 'evidencePhotoName', 'evidencePhotoAdditional',
       'submittedByPrincipalId', 'submittedAt']));
   add('inventory.approve', 'inventory',
     rows(state.inventoryReviews).filter(item => item.status === '待审核'),
@@ -156,7 +156,7 @@ export function projectAdminSnapshot(head, context) {
     rows(state.expenses).filter(item => item.status === '待老板审批' &&
       (item.amount <= 50000 || attributes.has('expense.approval.boss'))),
     item => pick(item, ['id', 'date', 'amount', 'description', 'method',
-      'proof', 'proofName', 'submittedByPrincipalId', 'time']));
+      'proof', 'proofName', 'proofAdditional', 'submittedByPrincipalId', 'time']));
 
   view.dashboard.pendingReviews = view.reviewQueue.length;
   return { revision: head.revision, view };

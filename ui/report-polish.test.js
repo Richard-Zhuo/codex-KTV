@@ -24,7 +24,17 @@ test('正式页面默认今天，只有自选展开日期，且无分类区',()=
 });
 test('顶栏和忘记密码仍是可访问的明确入口，不开放注册',()=>{
  const css=readFileSync(new URL('../style.css',import.meta.url),'utf8'),staff=readFileSync(new URL('./staff-app.js',import.meta.url),'utf8');
- assert.match(css,/body\[data-app-entry="staff"\] \.topbar\{flex-wrap:nowrap/);assert.match(css,/\.header-actions button\[data-action="formalLogout"\]\{[^}]*min-height:44px/);assert.match(staff,/data-action="forgotPassword" aria-controls="forgot-password-hint" aria-expanded="false"/);assert.match(staff,/忘记密码请联系卓老板重置/);assert.match(staff,/setAttribute\('aria-expanded','true'\)/);assert.doesNotMatch(staff,/data-action="register"/);
+ assert.match(css,/body\[data-app-entry="staff"\] \.topbar\{flex-wrap:nowrap/);assert.match(css,/\.account-name\{[^}]*border-radius:12px/);assert.match(staff,/data-action="forgotPassword" aria-controls="forgot-password-hint" aria-expanded="false"/);assert.match(staff,/忘记密码请联系卓老板重置/);assert.match(staff,/setAttribute\('aria-expanded','true'\)/);assert.doesNotMatch(staff,/data-action="register"/);
+});
+
+test('结账明细北京时间、库存四区及账号菜单',async()=>{
+ const {checkoutChargeMarkup}=await import('./dialogs/orders.js');const {inventoryPage}=await import('./dialogs/admin.js');const {initialState}=await import('../rules.js');
+ const order={base:10000,time:'2026-12-26T12:00:00Z',payments:[],sales:[{id:1,product:'bw',productNameSnapshot:'百威',count:1,spec:'single',amount:1000,time:'2026-12-26T13:01:00Z'}]};
+ const html=checkoutChargeMarkup(order);assert.match(html,/20:00 · 开房费用/);assert.match(html,/21:01 · 增购 · 百威/);assert.doesNotMatch(html,/上一笔/);
+ const before={...ctx};try{ctx.state=initialState();ctx.formal={session:{permissionIds:['inventory.adjust']},workspace:{sections:{stock:true}}};ctx.formalEnabled=true;
+ const page=inventoryPage();assert.match(page,/<h3>告急库存<\/h3>[\s\S]*<h3>待审核盘点<\/h3>[\s\S]*<h3>商品库存<\/h3>[\s\S]*<h3>其他库存<\/h3>/);assert.match(page,/data-stock-filter="goods"/);assert.match(page,/data-stock-filter="others"/);assert.doesNotMatch(page.split('data-stock-list="goods"')[1].split('</section>')[0],/纸巾|吸管/);assert.doesNotMatch(page,/新增库存商品先显示未建账/);
+ }finally{Object.assign(ctx,before);}
+ const shell=readFileSync(new URL('./shell.js',import.meta.url),'utf8');assert.match(shell,/account-menu[\s\S]*formalLogout">切换账号[\s\S]*changeOwnPassword">修改密码/);assert.match(shell,/brand-mark">金/);assert.match(shell,/brand-online-dot/);
 });
 
 test('员工页刷新、两行右上角、冲正移至我的、增购时间与已更新提示',async()=>{
@@ -60,7 +70,7 @@ test('资金按钮双列且单权限自然全宽，标题放大，配色和存�
   assert.deepEqual(searchDeposits(deposits,'小明').map(d=>d.id),[1,2]);
   ctx.searchTerm='王小';const html=depositPage();assert.match(html,/手机号或姓名填写一个即可/);assert.match(html,/<label>手机号或姓名<input/);assert.match(html,/placeholder="例如：0318或王生"/);assert.match(html,/王小明/);assert.doesNotMatch(html,/李小明|手机号或顾客姓名/);
   const css=readFileSync(new URL('../style.css',import.meta.url),'utf8');
-  assert.match(css,/\.page-title-row h1\{font-size:clamp\(34px,7vw,44px\)/);
+  assert.match(css,/\.page-title-row h1\{font-size:clamp\(34px,8vw,44px\)/);assert.match(css,/\.page-title-row button\{min-height:30px;font-size:14px/);
   assert.match(css,/\.action-grid\.financial-actions,\.action-grid\.financial-launch-actions\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
   assert.match(css,/\.action-grid\.financial-actions button:last-child,\.action-grid\.financial-launch-actions button:last-child\{grid-column:auto/);
   assert.match(css,/\.action-grid\.financial-actions button:only-child,\.action-grid\.financial-launch-actions button:only-child\{grid-column:1\/-1/);

@@ -361,6 +361,17 @@ test('MySQL 8.4 InnoDB auth integration in jbhh_ktv_test',
           ' WHERE login_identifier = ?', ['synthetic-fault-account']);
         assert.equal(uncommitted.length, 0);
       });
+      await t.test('本人改密在真实事务内推进版本并失效全部旧会话',async()=>{
+        const loginIdentifier='synthetic-self-password',account=await auth.createAccount({loginIdentifier,password});
+        const one=await auth.login({loginIdentifier,password}),two=await auth.login({loginIdentifier,password});
+        const before=await accountRow(account.principalId),newPassword='synthetic-self-new-password';
+        assert.equal((await auth.changeSessionPassword({currentPassword:'wrong-password',newPassword},{tokenDigest:digestSessionToken(one.token)})).ok,false);
+        assert.ok(await auth.authenticateSession(two.token));
+        assert.equal((await auth.changeSessionPassword({currentPassword:password,newPassword},{tokenDigest:digestSessionToken(one.token)})).ok,true);
+        const after=await accountRow(account.principalId);assert.equal(BigInt(after.credential_version),BigInt(before.credential_version)+1n);
+        assert.equal(await auth.authenticateSession(one.token),null);assert.equal(await auth.authenticateSession(two.token),null);
+        assert.equal((await auth.login({loginIdentifier,password})).ok,false);assert.equal((await auth.login({loginIdentifier,password:newPassword})).ok,true);
+      });
       await verifySessionRevalidation(t, { pool, database, qualified });
       await verifyPolicyAttributes(t, { pool, database, qualified, attributeStatements });
     } finally {

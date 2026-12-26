@@ -272,3 +272,14 @@ test('重置密码接口必须登录、同源CSRF且不回显密码',async t=>{
  assert.equal((await request(f,path,{method:'POST',cookie,csrf,body:{...body,role:'老板'}})).status,400);assert.equal(calls,0);
  const result=await request(f,path,{method:'POST',cookie,csrf,body});assert.equal(result.status,200);assert.deepEqual(result.body,{ok:true});assert.equal(calls,1);
 });
+
+test('本人改密严格限制原密码、新密码字段与会话、CSRF',async t=>{
+ const f=await start();t.after(f.close);const good=await login(f);const cookie=good.cookie.split(';')[0],csrf=good.body.csrfToken;
+ const path='/api/v1/auth/change-password',body={currentPassword:'original-password',newPassword:'new-password'};let calls=0;
+ f.authService.changeSessionPassword=async(value,credential)=>{calls++;assert.deepEqual(value,body);assert.equal(credential.tokenDigest.length,32);return {ok:calls===2};};
+ assert.equal((await request(f,path,{method:'POST',body})).status,401);
+ assert.equal((await request(f,path,{method:'POST',cookie,body})).status,403);
+ assert.equal((await request(f,path,{method:'POST',cookie,csrf,body:{...body,employeeId:'other'}})).status,400);assert.equal(calls,0);
+ assert.equal((await request(f,path,{method:'POST',cookie,csrf,body})).status,400);
+ const result=await request(f,path,{method:'POST',cookie,csrf,body});assert.equal(result.status,200);assert.deepEqual(result.body,{ok:true});assert.match(result.cookie,/Max-Age=0/);
+});

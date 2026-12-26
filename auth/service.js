@@ -110,6 +110,26 @@ export function createAuthService({
     else rateLimiter.recordFailure(loginIdentifier);
     return result;
   }
+  async function changeSessionPassword({currentPassword,newPassword}, {tokenDigest}) {
+    assertPasswordInput(currentPassword);assertPasswordInput(newPassword);
+    return store.runTransaction(async tx=>{
+      const actor=await revalidateSessionInTransaction({port:tx,tokenDigest});
+      if(!actor)throw new AuthorizationDenied('invalid-session');
+      const key='session-password:'+actor.principalId;
+      if(!rateLimiter.canAttempt(key))return invalidCredentials;
+      const sessions=await tx.listUnrevokedSessions(actor.principalId);
+      const old=await tx.readLockedCredential(actor.principalId);
+      if(!old||!await verifyPassword(currentPassword,old)){
+        rateLimiter.recordFailure(key);
+        await tx.appendEvent({principalId:actor.principalId,eventType:'login-failure',reasonCode:'invalid-credentials'});
+        return invalidCredentials;
+      }
+      await tx.replaceCredential(actor.principalId,await derivePassword(newPassword));
+      for(const sessionId of sessions){if(!await tx.revokeSession(sessionId))throw Error('旧会话撤销失败');await tx.appendEvent({principalId:actor.principalId,sessionId,eventType:'session-revoked'});}
+      await tx.appendEvent({principalId:actor.principalId,eventType:'credential-rotated'});
+      rateLimiter.recordSuccess(key);return {ok:true};
+    });
+  }
   async function resetEmployeePassword({employeeId,newPassword}, {tokenDigest}) {
     assertPrincipalId(employeeId); assertPasswordInput(newPassword);
     return store.runTransaction(async tx=>{
@@ -220,6 +240,6 @@ export function createAuthService({
     });
   }
 
-  return Object.freeze({ createAccount, login, changeOwnPassword, resetEmployeePassword, authenticateSession, logout, revokeSession,
+  return Object.freeze({ createAccount, login, changeOwnPassword, changeSessionPassword, resetEmployeePassword, authenticateSession, logout, revokeSession,
     disableAccount, rotateCredential, grantPermission, revokePermission });
 }

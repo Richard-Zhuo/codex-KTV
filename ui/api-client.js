@@ -131,6 +131,11 @@ export function createEmployeeApiClient({
     async resetEmployeePassword(employeeId, newPassword) {
       return request('POST', '/api/v1/auth/reset-employee-password', {employeeId,newPassword}, {csrf:true});
     },
+    async changePassword(currentPassword,newPassword) {
+      const result=await request('POST','/api/v1/auth/change-password',{currentPassword,newPassword},{csrf:true});
+      if(result.ok!==true)throw new HttpApiError('internal_error',200);
+      session=null;csrfToken=null;return result;
+    },
     async getAdminSnapshot(options) {
       const data = await request('GET', '/api/v1/admin/snapshot',
         undefined, options);

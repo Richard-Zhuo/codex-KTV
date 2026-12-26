@@ -6,6 +6,12 @@ const json = (value, status = 200, headers = {}) => new Response(JSON.stringify(
   status, headers: { 'Content-Type': 'application/json', ...headers }
 });
 
+test('本人改密只发送原密码和新密码、使用CSRF并清除本地会话',async()=>{
+ const calls=[],client=createEmployeeApiClient({fetchImpl:async(path,options)=>{calls.push({path,options});return path.endsWith('/login')?json({session:{principalId:'staff-id',permissionIds:[]},csrfToken:'csrf'}):json({ok:true});}});
+ await client.login('staff','original-password');await client.changePassword('original-password','new-password');
+ assert.equal(calls[1].path,'/api/v1/auth/change-password');assert.equal(calls[1].options.headers['X-CSRF-Token'],'csrf');assert.deepEqual(JSON.parse(calls[1].options.body),{currentPassword:'original-password',newPassword:'new-password'});assert.equal(client.currentSession(),null);
+});
+
 test('employee client uses same-origin cookie transport and only server CSRF evidence', async () => {
   const raw = 'server-only-raw-session-token';
   const calls = [];

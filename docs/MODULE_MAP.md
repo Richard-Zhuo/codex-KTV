@@ -8,6 +8,7 @@
 - `rooms.js` 的 `markRoomIssue` 处理脏房，参见 `rooms.test.js` 和 `ledger/trusted-clean.test.js`。
 - `app.js` 调用 `ui/evidence-photo.js` 处理两类照片；`ui/forms.js` 和 `ui/dialogs/operations.js` 共用其凭证字段、取消及预览控件，参见 `ui/evidence-photo.test.js`、`server-static.test.js`。
 - 单笔收钱界面及提交载荷由 `ui/dialogs/orders.js` 的 `collectFields`、`collectPaymentPayload` 构造，沿用 `sales.js` 的 `nextCollectCharge`／`collectPayment`，参见 `ui/report-polish.test.js`、`ledger/trusted-payments.test.js`。
+- 多图附加字段由 `rooms.js` 的 `validateAdditionalPhotos` 校验，支出复用该规则，投影由 `http/staff-query.js` 与 `http/admin-query.js` 保留。本人改密入口 `http/transport.js`、`auth/service.js` 的 `changeSessionPassword`，参见 `auth/auth.test.js`、`auth/mysql-auth.integration.test.js`、`http/auth.test.js`。
 
 ## 套餐配品与弹窗返回
 

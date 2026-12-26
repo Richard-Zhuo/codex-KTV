@@ -126,9 +126,15 @@ function collectDialog(id) {
   openDialog(`${o.room??'零售'} · 收钱`,content,'确认收款','collect',{order:id});
 }
 
+export function checkoutChargeMarkup(o,catalog) {
+  return collectableCharges(o,catalog).map(c=>{
+    const record=c.kind==='open'?o:(c.kind==='sale'?o.sales||[]:o.otherCharges||[]).find(l=>c.id===(c.kind==='sale'?'sale:':'other:')+String(l.batch??l.id));
+    return `<div class="bill-line"><span>${saleTime(record?.time??record?.createdAt)} · ${esc(c.label.replace(/^上一笔/,''))}</span><b>${money(c.remaining)}</b></div>`;
+  }).join('');
+}
 function checkout(id) {
   const o=ctx.state.orders.find(o=>o.id===id), due=outstanding(o), received=total(o)-due;
-  const pending=collectableCharges(o,ctx.state.catalog).map(charge=>`<div class="bill-line"><span>${esc(charge.label)}</span><b>${money(charge.remaining)}</b></div>`).join('');
+  const pending=checkoutChargeMarkup(o,ctx.state.catalog);
   const canReceive=allowedPermission('payment.settle');
   const payment=due?(canReceive?paymentFields(due,true):'<p class="notice">当前身份可申请挂账；实际收款结账请切换有收银员或老板权限的身份。</p>'):'<p class="notice">费用已经通过“收钱”登记完毕。确认结账后，房间转为待清洁。</p>';
   const creditButton=due&&allowedPermission('credit.apply')?btn('客人暂未付款，申请挂账','credit',`data-id="${id}"`,'quiet full'):'';

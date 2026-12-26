@@ -77,13 +77,27 @@ export function reservationActiveAt(reservation, now) {
   const duration = reservation.session === 'afternoon' ? 4 : 6;
   return current >= start && current < start + duration * 3600000;
 }
+// 旧单图字段不变；附加照片仅接受最多三张有界 JPEG。
+export function validateAdditionalPhotos(value, first) {
+  if(value===undefined)return [];
+  if(!Array.isArray(value)||value.length>3||(!first&&value.length))throw new BusinessRejection('图片凭证数量无效');
+  if(!value.length)return [];
+  let size=first.length;
+  for(const item of value){
+    if(!item||Object.keys(item).length!==2||typeof item.name!=='string'||!item.name.trim()||item.name.length>120||typeof item.url!=='string'||item.url.length>163863||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(item.url))throw new BusinessRejection('附加图片格式或大小无效');
+    size+=item.url.length;
+  }
+  if(size>700000)throw new BusinessRejection('图片凭证总量过大');
+  return value.map(({name,url})=>({name,url}));
+}
 function roomIssueEvidence(data) {
   const evidenceText = String(data.evidenceText ?? data.issueNote ?? '').trim().slice(0, 500);
   const evidencePhoto = String(data.evidencePhoto || '').trim();
   const evidencePhotoName = String(data.evidencePhotoName || '').trim().slice(0, 120);
   if (!evidenceText && !evidencePhoto) throw new BusinessRejection('请提交照片或文字说明供审核');
   if (evidencePhoto && (!evidencePhoto.startsWith('data:image/') || evidencePhoto.length > 700000)) throw new BusinessRejection('审核照片格式无效或过大');
-  return { evidenceText, evidencePhoto, evidencePhotoName };
+  const additional=validateAdditionalPhotos(data.evidencePhotoAdditional,evidencePhoto);
+  return { evidenceText, evidencePhoto, evidencePhotoName, ...(additional.length?{evidencePhotoAdditional:additional}:{}) };
 }
 function pendingRoomIssueReview(s, roomId) { return (s.roomIssueReviews ||= []).find(request => request.room === roomId && request.status === '待审核'); }
 export function release(s, order) { const r = s.rooms.find(r => r.order === order.id); if (r) { r.status = '待清洁'; r.order = null; } }
@@ -227,7 +241,7 @@ export function markRoomIssue(s, room, data, person, time, execution = { mode: '
   const issueType = String(data.issueType || '').trim();
   if (issueType === '待清洁') {
     if (room.status !== '空闲' || room.order) throw new BusinessRejection('仅空闲房间可标记为待清洁');
-    const evidence = String(data.evidenceText || '').trim() || data.evidencePhoto
+    const evidence = String(data.evidenceText || '').trim() || data.evidencePhoto || (data.evidencePhotoAdditional!==undefined&&(!Array.isArray(data.evidencePhotoAdditional)||data.evidencePhotoAdditional.length))
       ? roomIssueEvidence(data) : { evidenceText: '', evidencePhoto: '', evidencePhotoName: '' };
     room.status = '待清洁';
     s.roomIssueReviews.push({ id: ++s.serial, room: room.id, change: '标记脏房',
@@ -247,6 +261,7 @@ export function markRoomIssue(s, room, data, person, time, execution = { mode: '
   room.issueApprovedBy = '';
   room.issueEvidencePhoto = evidence.evidencePhoto;
   room.issueEvidencePhotoName = evidence.evidencePhotoName;
+  if(evidence.evidencePhotoAdditional)room.issueEvidencePhotoAdditional=evidence.evidencePhotoAdditional;else delete room.issueEvidencePhotoAdditional;
   s.roomIssueReviews.push({ id: ++s.serial, room: room.id, change: '标记异常', fromStatus, requestedStatus: '故障/维护中', issueType, ...evidence, status: '无需审核', ...submission, decidedBy: '', decidedAt: submission.submittedAt, decisionNote: '故障／维护标记提交后立即生效' });
 }
 export function clearRoomIssue(s, room, data, person, time, execution = { mode: 'demo' }) {
@@ -288,6 +303,7 @@ export function decideRoomIssue(s, action, data, person, time, authorizeReviewer
     targetRoom.issueApprovedBy = '';
     targetRoom.issueEvidencePhoto = '';
     targetRoom.issueEvidencePhotoName = '';
+    delete targetRoom.issueEvidencePhotoAdditional;
     request.status = '已批准';
     request.decidedBy = person;
     request.decidedAt = time;

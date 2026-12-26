@@ -1,3 +1,4 @@
+import { photoLinks } from '../evidence-photo.js';
 import { employeeDisplay } from '../context.js';
 import { isDevicePending } from '../device-progress.js';
 import { showOpeningProgress } from '../opening-progress.js';
@@ -30,7 +31,7 @@ function showRoom(id) {
     return;
   }
   if (r.status==='故障/维护中') {
-    openDialog(`${id} · 故障/维护中`, `<p>${esc(r.issueType || '故障/维护中')}：${esc(r.issueNote || '已提交照片凭证')}</p><p class="muted">提交：${esc(employeeDisplay(r.issueBy || '未记录'))} · ${r.issueApprovedBy?`历史审核：${esc(employeeDisplay(r.issueApprovedBy))}`:'标记无需审批'} · ${r.issueAt?date(r.issueAt):'时间未记录'}</p>${r.issueEvidencePhoto?`<a class="issue-proof" href="${esc(r.issueEvidencePhoto)}" target="_blank" rel="noreferrer"><img src="${esc(r.issueEvidencePhoto)}" alt="异常状态现场照片"><span>${esc(r.issueEvidencePhotoName || '查看现场照片')}</span></a>`:''}${allowedPermission('room.issue')?btn('申请恢复为空房','requestRoomRecovery',`data-id="${id}"`,'primary full'):'<p class="muted">当前身份没有提交恢复申请的权限。</p>'}`);
+    openDialog(`${id} · 故障/维护中`, `<p>${esc(r.issueType || '故障/维护中')}：${esc(r.issueNote || '已提交照片凭证')}</p><p class="muted">提交：${esc(employeeDisplay(r.issueBy || '未记录'))} · ${r.issueApprovedBy?`历史审核：${esc(employeeDisplay(r.issueApprovedBy))}`:'标记无需审批'} · ${r.issueAt?date(r.issueAt):'时间未记录'}</p>${photoLinks(r.issueEvidencePhoto,r.issueEvidencePhotoName,r.issueEvidencePhotoAdditional)}${allowedPermission('room.issue')?btn('申请恢复为空房','requestRoomRecovery',`data-id="${id}"`,'primary full'):'<p class="muted">当前身份没有提交恢复申请的权限。</p>'}`);
     return;
   }
   if (r.order) { showOrder(r.order); return; }

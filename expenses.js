@@ -7,6 +7,7 @@ import { BusinessRejection } from './shared/business-error.js';
 import { need } from './inventory.js';
 import { effectiveUser, hasPermission, assertTrustedExecutionContext, requireTrustedPermission, AuthorizationDenied } from './shared/identity.js';
 import { PAYMENT_METHODS } from './sales.js';
+import { validateAdditionalPhotos } from './rooms.js';
 
 export const EXPENSE_NATURES = ['一次性支出', '固定支出', '资金周转'];
 export const EXPENSE_TYPES = ['支出', '报销'];
@@ -39,9 +40,10 @@ export function submitExpense(s, data, person, time, execution = { mode: 'demo' 
   if (!description) throw new BusinessRejection('请填写支出说明');
   const proof = String(data.proof || '').trim();
   if (proof && (!proof.startsWith('data:image/') || proof.length > 800000)) throw new BusinessRejection('图片凭证格式或大小无效');
+  const additional=validateAdditionalPhotos(data.proofAdditional,proof);
   s.expenses ??= [];
   const needsApproval = type === '报销' && data.amount > EXPENSE_APPROVAL_THRESHOLD;
-  s.expenses.push({ id: ++s.serial, date: expenseDate, type, amount: data.amount, method: data.method, nature: data.nature, description, proof, proofName: String(data.proofName || '').trim().slice(0, 120), status: needsApproval ? '待老板审批' : '已记录', approver: '', approvedAt: '', submittedById: context ? '' : s.user, ...(context ? { submittedByPrincipalId: context.principalId } : {}), person, time });
+  s.expenses.push({ id: ++s.serial, date: expenseDate, type, amount: data.amount, method: data.method, nature: data.nature, description, proof, proofName: String(data.proofName || '').trim().slice(0, 120), ...(additional.length?{proofAdditional:additional}:{}), status: needsApproval ? '待老板审批' : '已记录', approver: '', approvedAt: '', submittedById: context ? '' : s.user, ...(context ? { submittedByPrincipalId: context.principalId } : {}), person, time });
 }
 export function decideExpense(s, action, data, person, time, authorizeReviewer, execution = { mode: 'demo' }) {
   if (!execution || !['demo', 'trusted'].includes(execution.mode)) throw TypeError('费用审核执行模式无效');

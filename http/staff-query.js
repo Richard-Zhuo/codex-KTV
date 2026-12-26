@@ -269,7 +269,7 @@ export function projectEmployeeWorkspace(state, context, {
           order.actualActorPrincipalId === context.principalId))
       ? item.order : null,
     ...(any(grants, ['room.issue', 'room.issue.approve']) ?
-      pick(item, ['issueEvidencePhoto', 'issueEvidencePhotoName']) : {})
+      pick(item, ['issueEvidencePhoto', 'issueEvidencePhotoName', 'issueEvidencePhotoAdditional']) : {})
   }));
   if (sections.orders) workspace.orders = rows(state.orders.filter(item =>
     any(grants, readAllOrders) ||
@@ -301,7 +301,7 @@ export function projectEmployeeWorkspace(state, context, {
     (grants.has('expense.viewAll') || canApproveExpense ||
       own(item, context.principalId)) ? pick(item,
         ['id', 'date', 'type', 'amount', 'method', 'nature', 'description',
-          'proof', 'proofName', 'status', 'approver', 'approvedAt', 'person',
+          'proof', 'proofName', 'proofAdditional', 'status', 'approver', 'approvedAt', 'person',
           'time', 'source', 'submittedByPrincipalId', 'decidedByPrincipalId',
           'selfReviewAuthorized']) : null).filter(Boolean);
   if (sections.procurements) workspace.procurements = rows(state.procurements,
@@ -324,7 +324,7 @@ export function projectEmployeeWorkspace(state, context, {
       (grants.has('room.issue.approve') || own(item, context.principalId)) ?
         pick(item, ['id', 'room', 'change', 'status', 'fromStatus',
           'requestedStatus', 'issueType', 'issueNote', 'evidencePhoto',
-          'evidencePhotoName', 'submittedBy', 'submittedById',
+          'evidencePhotoName', 'evidencePhotoAdditional', 'submittedBy', 'submittedById',
           'submittedByPrincipalId', 'submittedAt', 'decidedBy',
           'decidedByPrincipalId', 'decidedAt', 'decisionNote',
           'selfReviewAuthorized']) : null).filter(Boolean);

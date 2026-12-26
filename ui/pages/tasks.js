@@ -1,3 +1,4 @@
+import { photoLinks } from '../evidence-photo.js';
 import { employeeDisplay } from '../context.js';
 // Phase 7 自 app.js 迁入；唯一机械转换：模块级可变状态（state/page/filter/searchTerm/
 // reportPeriod/storageProblem/APP_ENTRY/DEFAULT_PAGE/modal 等）→ ctx.*，函数体逐字保留。
@@ -41,7 +42,7 @@ function repaymentReviewCards() {
 
 function expenseReviewCards() {
   const rows=(ctx.state.expenses||[]).filter(expense=>expense.status==='待老板审批');
-  return rows.map(expense=>`<article class="panel"><div class="split"><h3>${esc(expense.description)} · ${money(expense.amount)}</h3><span class="badge">待老板审批</span></div><p>${esc(expense.date)} · ${esc(employeeDisplay(expense.person))} · ${esc(expense.method)}</p><div class="inline-actions">${btn('批准报销','approveExpense',`data-id="${expense.id}"`,'primary')}${btn('驳回','rejectExpense',`data-id="${expense.id}"`,'danger')}</div></article>`).join('')||'<p class="muted">暂无大额报销待审批。</p>';
+  return rows.map(expense=>`<article class="panel"><div class="split"><h3>${esc(expense.description)} · ${money(expense.amount)}</h3><span class="badge">待老板审批</span></div><p>${esc(expense.date)} · ${esc(employeeDisplay(expense.person))} · ${esc(expense.method)}</p>${photoLinks(expense.proof,expense.proofName,expense.proofAdditional)}<div class="inline-actions">${btn('批准报销','approveExpense',`data-id="${expense.id}"`,'primary')}${btn('驳回','rejectExpense',`data-id="${expense.id}"`,'danger')}</div></article>`).join('')||'<p class="muted">暂无大额报销待审批。</p>';
 }
 
 function giftRequestCards() {

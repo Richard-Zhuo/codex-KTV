@@ -125,7 +125,7 @@ function decisionEvidence(item) {
   const details = item.type === 'roomRecovery' ?
     line('房间与状态', `${item.room} · ${item.fromStatus} → ${item.requestedStatus}`) +
       line('异常类型', item.issueType) + line('现场说明', item.evidenceText) +
-      photoPreview(item.evidencePhoto, '房间现场照片') :
+      photoPreview(item.evidencePhoto, '房间现场照片')+(item.evidencePhotoAdditional??[]).map(p=>photoPreview(p.url,p.name)).join('') :
     item.type === 'inventory' ?
       line('商品与盘点', `${item.product} · ${item.before ?? '未建账'} → ${item.after}`) +
       line('盘点原因', item.reason) :
@@ -149,7 +149,7 @@ function decisionEvidence(item) {
       line('报销说明', item.description) +
       line('报销金额', `¥${numberText(item.amount)}`) +
       line('报销日期', item.date) + line('付款方式', item.method) +
-      photoPreview(item.proof, '费用凭证');
+      photoPreview(item.proof, '费用凭证')+(item.proofAdditional??[]).map(p=>photoPreview(p.url,p.name)).join('');
   return details + line('提交人标识', item.submittedByPrincipalId);
 }
 

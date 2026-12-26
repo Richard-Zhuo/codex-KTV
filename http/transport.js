@@ -161,6 +161,15 @@ export function createHttpAuthBoundary({
       { 'X-Request-Id': requestId });
       return true;
     }
+    if (path === '/api/v1/auth/change-password' && req.method === 'POST') {
+      const session=await resolve(req);requireCsrf(req,session);
+      if(new URL(req.url,origin).search)throw new HttpBoundaryError('invalid_input');
+      const body=await readJson(req);
+      if(!exactKeys(body,['currentPassword','newPassword'])||[body.currentPassword,body.newPassword].some(p=>typeof p!=='string'||!p||Buffer.byteLength(p,'utf8')>1024))throw new HttpBoundaryError('invalid_input');
+      const result=await authService.changeSessionPassword(body,session.credential);
+      if(!result.ok)throw new HttpBoundaryError('invalid_input');
+      sendJson(res,200,{ok:true},{'Set-Cookie':clearCookie,'X-Request-Id':requestId});return true;
+    }
     if (path === '/api/v1/auth/logout' && req.method === 'POST') {
       const session = await resolve(req);
       requireCsrf(req, session);

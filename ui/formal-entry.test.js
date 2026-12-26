@@ -132,10 +132,10 @@ test('formal employee entry renders server snapshot without reading demo busines
     assert.match(formalPhotoFields, /id="room-issue-photo" type="file" accept="image\/\*"/);
     assert.match(formalPhotoFields, /name="evidencePhoto"/);
     assert.match(formalPhotoFields, /name="evidencePhotoName"/);
-    assert.match(roomIssueEvidenceFields(), /照片将随业务记录提交服务器/);
+    assert.doesNotMatch(roomIssueEvidenceFields(), /照片将随业务记录提交服务器|选择照片后将自动压缩/);assert.match(formalPhotoFields,/multiple/);
     assert.doesNotMatch(roomIssueEvidenceFields(), /本机演示数据/);
     ctx.formalEnabled = false;
-    assert.match(roomIssueEvidenceFields(), /本机演示数据/);
+    assert.doesNotMatch(roomIssueEvidenceFields(), /照片将随业务记录提交服务器|选择照片后将自动压缩/);
     ctx.formalEnabled = true;
     assert.equal(ctx.formal.flow.getStatus().phase, 'idle');
     createPendingCommandJournal({ storageProvider: () => sessionStorage }).save({

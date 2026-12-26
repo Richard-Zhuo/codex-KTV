@@ -56,6 +56,10 @@ export function createMySqlAuthStore({ pool, database, bindRecoveryGuard }) {
       const [[row]]=await connection.execute('SELECT principal_id FROM '+quote+database+quote+'.'+quote+'employees'+quote+' WHERE employee_id=? AND enabled=1',[employeeId]);
       return row?.principal_id ?? null;
     },
+    async readLockedCredential(principalId) {
+      const [[row]]=await connection.execute('SELECT password_algorithm,password_params_version,salt,derived_key FROM '+credentials+' WHERE principal_id=? FOR UPDATE',[principalId]);
+      return row && {algorithm:row.password_algorithm,paramsVersion:row.password_params_version,salt:row.salt,derivedKey:row.derived_key};
+    },
     async lockEmployeeAccount(employeeId, principalId) {
       const [[row]]=await connection.execute('SELECT principal_id,enabled FROM '+quote+database+quote+'.'+quote+'employees'+quote+' WHERE employee_id=? FOR UPDATE',[employeeId]);
       return row?.enabled===1 && row.principal_id===principalId;
@@ -207,8 +211,9 @@ export function createMySqlAuthStore({ pool, database, bindRecoveryGuard }) {
       [credential.algorithm, credential.paramsVersion, credential.salt, credential.derivedKey,
         principalId]);
       if (updated.affectedRows !== 1) throw Error('凭据更新未完成');
-      await connection.execute('UPDATE ' + accounts +
+      const [accountUpdated]=await connection.execute('UPDATE ' + accounts +
         ' SET credential_version = credential_version + 1 WHERE principal_id = ?', [principalId]);
+      if(accountUpdated.affectedRows!==1)throw Error('凭证版本更新未完成');
     },
 
     async addGrant(principalId, permissionId) {

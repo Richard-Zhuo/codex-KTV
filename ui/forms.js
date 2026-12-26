@@ -7,15 +7,15 @@ import { PAYMENT_METHODS, total } from '../sales.js';
 import { RESERVATION_SOURCES } from '../rooms.js';
 import { cents, money } from '../shared/money.js';
 import { categoryLabel, saleOptions, sellableProducts } from '../catalog.js';
-import { evidencePhotoFields } from './evidence-photo.js';
+import { evidencePhotoFields, photoLinks } from './evidence-photo.js';
 
 function roomIssueEvidenceFields(optional = false) {
   const hint = optional ? '待清洁可不填，故障或维护须提供文字或照片' : '与照片至少提交一项';
-  return `<label>文字说明（${hint}）<textarea name="evidenceText" maxlength="500" rows="3" placeholder="例如：空调无法制冷；维修完成并试机正常"></textarea></label>${evidencePhotoFields('room-issue-photo','现场照片','evidencePhoto','evidencePhotoName')}<p class="muted">${ctx.formalEnabled ? '照片将随业务记录提交服务器。' : '照片仅保存在本机演示数据中。'}</p>`;
+  return `<label>文字说明（${hint}）<textarea name="evidenceText" maxlength="500" rows="3" placeholder="例如：空调无法制冷；维修完成并试机正常"></textarea></label>${evidencePhotoFields('room-issue-photo','现场照片','evidencePhoto','evidencePhotoName')}`;
 }
 
 function roomIssueEvidenceMarkup(request) {
-  return `${request.evidenceText?`<p class="notice">${esc(request.evidenceText)}</p>`:''}${request.evidencePhoto?`<a class="issue-proof" href="${esc(request.evidencePhoto)}" target="_blank" rel="noreferrer"><img src="${esc(request.evidencePhoto)}" alt="房间状态留档照片"><span>${esc(request.evidencePhotoName || '查看现场照片')}</span></a>`:''}`;
+  return `${request.evidenceText?`<p class="notice">${esc(request.evidenceText)}</p>`:''}${photoLinks(request.evidencePhoto,request.evidencePhotoName,request.evidencePhotoAdditional)}`;
 }
 
 function stepper(max=999, label='数量（支）', name='count', value=1) { const id=`quantity-${++ctx.controlSequence}`; return `<div class="quantity-field"><label for="${id}">${label}</label><div class="stepper">${btn('−','step','data-delta="-1" aria-label="减少数量"')}<input id="${id}" name="${name}" type="number" inputmode="numeric" min="1" max="${max}" value="${value}" required aria-label="${label}">${btn('＋','step','data-delta="1" aria-label="增加数量"')}</div></div>`; }
