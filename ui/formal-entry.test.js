@@ -86,11 +86,12 @@ test('formal employee entry renders server snapshot without reading demo busines
     };
     await import('./staff-app.js');
     for (let attempt = 0; attempt < 30 &&
-         !app.innerHTML.includes('服务器版本 7'); attempt++) {
+         !app.innerHTML.includes(' · 版本 7'); attempt++) {
       await new Promise(resolve => setTimeout(resolve, 5));
     }
-    assert.match(app.innerHTML, /服务器版本 7/);
-    assert.match(app.innerHTML, /server-p/);
+    assert.match(app.innerHTML, / · 版本 7/);
+    assert.match(app.innerHTML, /员工姓名待核对/);
+    assert.doesNotMatch(app.innerHTML, /server-p/);
     assert.match(app.innerHTML, /V01/);
     assert.match(app.innerHTML, /上一笔操作结果待确认/);
     assert.match(app.innerHTML, /确认上一笔结果/);
@@ -114,7 +115,7 @@ test('formal employee entry renders server snapshot without reading demo busines
     assert.equal(commandRequests[1].operationKey, 'pending-original-key');
     assert.equal(sessionStorage.getItem(PENDING_COMMAND_KEY), null);
     assert.doesNotMatch(app.innerHTML, /上一笔操作结果待确认|暂时无法确认操作结果|服务器已接收操作，但最新状态尚未读取/);
-    assert.match(app.innerHTML, /服务器版本 8/);
+    assert.match(app.innerHTML, / · 版本 8/);
     assert.match(app.innerHTML, /已连接正式营业状态/);
     const { roomIssueEvidenceFields } = await import('./forms.js');
     const formalPhotoFields = roomIssueEvidenceFields();

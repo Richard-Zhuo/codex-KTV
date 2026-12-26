@@ -136,7 +136,8 @@ test('exceptional self-approval is an explicit attribute, never a name compariso
   assert.equal(authorizeReviewCommand({ principal: ordinary, action: 'approveRounding',
     reviewFacts: createTrustedReviewFacts({
       submittedByPrincipalId: 'synthetic-other', exceptionalSelfApprovalRequired: true
-    }) }).allowed, true);
+    }) }).allowed, false);
+  assert.equal(authorizeReviewCommand({principal:exceptional,action:'approveRounding',reviewFacts:createTrustedReviewFacts({submittedByPrincipalId:'synthetic-other',exceptionalSelfApprovalRequired:true})}).allowed,true);
 });
 
 test('stock permission is provisional until current count selects opening or adjustment', () => {

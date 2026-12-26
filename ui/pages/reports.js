@@ -1,13 +1,49 @@
 // Phase 7 自 app.js 迁入；唯一机械转换：模块级可变状态（state/page/filter/searchTerm/
 // reportPeriod/storageProblem/APP_ENTRY/DEFAULT_PAGE/modal 等）→ ctx.*，函数体逐字保留。
 
-import { allowedPermission, ctx, date, esc } from '../context.js';
+import { allowedPermission, ctx, date, esc, employeeDisplay } from '../context.js';
 import { total } from '../../sales.js';
+import { businessDateFor, BUSINESS_DAY_POLICY } from '../../shared/business-day.js';
+import { render } from '../shell.js';
 import { money } from '../../shared/money.js';
 import { reportGiftDetails, reportGiftPerson, reportMoney, reportNotes, reportOtherDetails, reportPaymentMethods, reportSaleDetails, reportViewModel } from '../../reporting.js';
 
+export function reportQueryFor(from, through, timeZone) {
+  const shift = (d, n) => { const date=new Date(d+'T00:00:00Z'); if (!Number.isFinite(+date) || date.toISOString().slice(0,10)!==d) throw Error('日期无效'); date.setUTCDate(date.getUTCDate()+n);return date.toISOString().slice(0,10); };
+  const end=shift(through,1); if(shift(from,0)>=end) throw Error('开始日期不能晚于结束日期');
+  const boundary = d => {
+    const local=Date.parse(d+'T'+BUSINESS_DAY_POLICY.cutoff+':00Z');
+    let utc=local;
+    for(let i=0;i<3;i++){
+      const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(utc)).map(p=>[p.type,p.value]));
+      utc+=local-Date.parse(`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}Z`);
+    }
+    return new Date(utc).toISOString();
+  };
+  return {fromBusinessDate:from,toBusinessDate:end,paymentInterval:{from:boundary(from),to:boundary(end)}};
+}
+function formalReportPage() {
+  const formal=ctx.formal, zone=formal.workspace.businessTimeZone;
+  if(!zone) return '<h1>营业报表</h1><p class="notice">门店营业时区未配置，请联系管理员。</p>';
+  const today=businessDateFor(ctx.state.clock,{timeZone:zone});
+  const from=formal.reportFrom||today, through=formal.reportThrough||today;
+  const controls=`<h1>营业报表</h1><form id="formal-report-range"><label>开始营业日<input type="date" name="from" value="${esc(from)}" required></label><label>结束营业日（含）<input type="date" name="through" value="${esc(through)}" required></label><button class="primary full">查询报表</button></form>`;
+  let query;try{query=reportQueryFor(from,through,zone);}catch{return controls+'<p class="notice">请选择有效日期区间。</p>';}
+  const key=JSON.stringify([formal.session.principalId,formal.state.getState().snapshot.revision,query]);
+  if(formal.reportRead?.key!==key){
+    const read={key};formal.reportRead=read;
+    Promise.resolve().then(()=>formal.client.getFinancialReport(query)).then(result=>{if(ctx.formal===formal&&formal.reportRead===read){read.result=result; if(ctx.page==='report')render();}},()=>{if(ctx.formal===formal&&formal.reportRead===read){read.failed=true;if(ctx.page==='report')render();}});
+  }
+  const read=formal.reportRead, r=read.result?.report;
+  if(!r)return controls+(read.failed?'<p class="notice">报表读取失败，请重新查询。</p>':'<p>正在查询营业报表…</p>');
+  const line=(label,amount)=>`<div class="bill-line"><span>${label}</span><b>${amount==null?'待核对':reportMoney(amount)}</b></div>`;
+  const ids=new Set(r.revenue?.orderIds??[]);
+  const details=(read.result.orders??[]).filter(o=>ids.has(o.id)).map(o=>`<article class="bill-line"><span>${esc(o.room||'零售')} · ${esc(o.businessDate)}<br>${reportSaleDetails(o).map(esc).join('；')}</span><b>${reportMoney(total(o))}</b></article>`).join('');
+  return controls+`<p>服务器版本 ${esc(read.result.revision)}</p>${r.complete?'':'<p class="notice">部分记录待核对，以下金额不是完整结论。</p>'}<section class="panel"><h2>营业额</h2>${line('账单合计',r.totals.total)}${line('商品销售及套餐赠饮',r.totals.sales)}${line('免零',r.totals.rounding)}</section><section class="panel"><h2>资金流水</h2>${line('原收款',r.financialFlows.originalPaymentCents)}${line('退款',r.financialFlows.refundCents)}${line('冲正',r.financialFlows.reversalCents)}${line('净收款变动',r.financialFlows.netReceiptsChangeCents)}</section><section class="panel"><h2>商品分类销售</h2>${r.categoryRows.map(([name,amount])=>line(esc(name),amount)).join('')}</section><section class="panel"><h2>销售人员归属</h2>${r.sellerRows.map(([name,amount])=>line(esc(employeeDisplay(name)),amount)).join('')}</section><section class="panel"><h2>订单明细</h2>${details||'<p>暂无订单</p>'}</section>`;
+}
 function reportPage() {
   if (!allowedPermission('report.view')) return '<p>当前身份没有报表权限，请切换管理员或由管理员分配“查看经营报表”权限。</p>';
+  if(ctx.formal) return formalReportPage();
   const { rows, totals, roomTotals, roomSales, roomOther, retailOrders, categoryRows, sellerRows } = reportViewModel(ctx.state, ctx.reportPeriod);
   const roomBody=rows.length?rows.map(({room,order,sales,other})=>{
     const gifts=reportGiftDetails(order), saleDetails=reportSaleDetails(order), otherDetails=reportOtherDetails(order), notes=reportNotes(order, ctx.reportPeriod);

@@ -15,7 +15,7 @@ import { BusinessRejection } from './shared/business-error.js';
 import { EXCESS_ROUNDING_SELF } from './ledger/command-policy.js';
 import { DEFAULT_CATALOG, product, saleOption, saleOptions, productIdOf, categoryLabel } from './catalog.js';
 import { consumeNuts, stockComponents, recordInventoryChange, need } from './inventory.js';
-import { USERS, effectiveUser, assertTrustedExecutionContext, requireTrustedPermission, AuthorizationDenied } from './shared/identity.js';
+import { USERS, effectiveUser, isDemoRoundingOwner, assertTrustedExecutionContext, requireTrustedPermission, AuthorizationDenied } from './shared/identity.js';
 
 export const PAYMENT_METHODS = ['微信', '支付宝', '现金', '美团', '抖音'];
 
@@ -169,8 +169,8 @@ function validateSettlementPayments(payments, amount, differenceType = '免零',
   const type = String(differenceType || '免零').trim();
   if (!['免零', '特殊情况'].includes(type)) throw new BusinessRejection('请选择有效的差额处理方式');
   const note = String(differenceNote || '').trim().slice(0, 200);
-  if (type === '特殊情况' && !note) throw new BusinessRejection('请填写特殊情况说明，提交后由店长审核');
-  return { payments, rounding, differenceType: type, differenceNote: type === '特殊情况' ? note : '', needsReview: type === '特殊情况' || rounding > SMALL_ROUNDING_LIMIT_CENTS };
+  if (rounding > SMALL_ROUNDING_LIMIT_CENTS && type === '特殊情况' && !note) throw new BusinessRejection('超过10元抹零请填写说明');
+  return { payments, rounding, differenceType: '免零', differenceNote: note, needsReview: rounding > SMALL_ROUNDING_LIMIT_CENTS };
 }
 
 // —— 命令层：由 rules.js 的 transact 分支委托调用，参数与原分支一致 ——
@@ -256,7 +256,7 @@ export function settleOrder(s, order, data, person, time, execution = { mode: 'd
   order.rounding = settlement.rounding;
   order.roundingType = settlement.differenceType;
   order.roundingNote = settlement.differenceNote;
-  order.roundingReview = settlement.needsReview ? { status: '待审核', amount: settlement.rounding, note: settlement.differenceNote, submittedBy: person, submittedById: context ? '' : s.user, ...(context ? { submittedByPrincipalId: context.principalId } : {}), submittedAt: time, approver: '店长', decidedBy: '', decidedAt: '', decisionNote: '' } : null;
+  order.roundingReview = settlement.needsReview ? { status: '待审核', amount: settlement.rounding, note: settlement.differenceNote, submittedBy: person, submittedById: context ? '' : s.user, ...(context ? { submittedByPrincipalId: context.principalId } : {}), submittedAt: time, approver: '老板', decidedBy: '', decidedAt: '', decisionNote: '' } : null;
   if (settlement.needsReview) return { release: false };
   order.status = '已结账'; order.closedAt = time;
   return { release: true };
@@ -280,7 +280,7 @@ export function decideRounding(s, order, action, data, person, time, authorizeRe
   if (!execution || !['demo', 'trusted'].includes(execution.mode)) throw TypeError('免零审核执行模式无效');
   const context = execution.mode === 'trusted' ? assertTrustedExecutionContext(execution.context) : null;
   if (context) requireTrustedPermission(context, 'rounding.approve');
-  else need(s, ['店长'], 'rounding.approve');
+  else need(s, ['店长', '老板'], 'rounding.approve');
   if (!order?.roundingReview || (!context && order.roundingReview.status !== '待审核')) throw new BusinessRejection('特殊差额审核状态已变化');
   const review = order.roundingReview;
   let selfReview;
@@ -296,13 +296,16 @@ export function decideRounding(s, order, action, data, person, time, authorizeRe
     selfReview = applicant === context.principalId;
     if (selfReview) requireTrustedPermission(context, 'review.self');
     // Rejecting one's own request needs self-review, never the excess-approval attribute.
-    if (action === 'approveRounding' && selfReview && review.amount > SMALL_ROUNDING_LIMIT_CENTS) {
+    if (action === 'approveRounding' && review.amount > SMALL_ROUNDING_LIMIT_CENTS) {
       if (!context.policyAttributesConfigured) throw new AuthorizationDenied('policy-attributes-unconfigured');
       if (!context.policyAttributeIds.includes(EXCESS_ROUNDING_SELF)) throw new AuthorizationDenied('missing-policy-attribute');
     }
     person = context.actorSnapshot?.displayName ?? null;
     time = context.dbNow;
-  } else selfReview = authorizeReviewer(review.submittedById);
+  } else {
+    selfReview = authorizeReviewer(review.submittedById);
+    if (action === 'approveRounding' && review.amount > SMALL_ROUNDING_LIMIT_CENTS && !isDemoRoundingOwner(s)) throw new BusinessRejection('超过10元抹零仅老板审批');
+  }
   // A new trusted key must pass current state-dependent authorization before becoming terminal.
   if (context && review.status !== '待审核') throw new BusinessRejection('特殊差额审核状态已变化');
   const decisionNote = String(data.decisionNote || '').trim().slice(0, 300);

@@ -56,15 +56,19 @@ test('small rounding: negative, zero and over-received payments fail without cha
   }
 });
 
-test('small rounding: explicit special-case reason and reviewer permissions stay unchanged', () => {
-  const before = opened(), id = before.orders[0].id;
-  assert.throws(() => transact(before, 'settle', { order: id,
-    payments: [{ method: '现金', amount: 16300 }], differenceType: '特殊情况' }, 'no-note'), /说明/);
-  const after = transact(before, 'settle', { order: id, payments: [{ method: '现金', amount: 16300 }],
-    differenceType: '特殊情况', differenceNote: '原有特殊情况' }, 'special');
-  assert.equal(after.orders[0].roundingReview.status, '待审核');
-  assert.equal(after.orders[0].roundingReview.approver, '店长');
-  assert.throws(() => transact(after, 'approveRounding', { order: id }, 'self'), /审核本人申请需要/);
+test('10元内有说明仍免审，超过10元仅老板可批准',()=>{
+ const before=opened(),id=before.orders[0].id;
+ const small=transact(before,'settle',{order:id,payments:[{method:'现金',amount:16300}],differenceType:'特殊情况',differenceNote:'说明'},'small-with-note');
+ assert.equal(small.orders[0].roundingReview,null);assert.equal(small.orders[0].roundingNote,'说明');
+ const large=transact(before,'settle',{order:id,payments:[{method:'现金',amount:15799}],differenceNote:'说明'},'large');
+ assert.equal(large.orders[0].roundingReview.approver,'老板');large.user='wife';
+ assert.throws(()=>transact(large,'approveRounding',{order:id},'not-owner'),/仅老板/);
+ large.user='administrator';
+ assert.throws(()=>transact(large,'approveRounding',{order:id},'not-owner-admin'),/仅老板/);
+ large.user='zhuBoss';
+ const revoked=structuredClone(large);revoked.capabilities.zhuBoss=revoked.capabilities.zhuBoss.filter(p=>p!=='rounding.approve');
+ assert.throws(()=>transact(revoked,'approveRounding',{order:id},'owner-without-permission'),/操作权限/);
+ assert.equal(transact(large,'approveRounding',{order:id},'owner').orders[0].roundingReview.status,'已批准');
 });
 
 test('small rounding: a direct waiver does not grant settlement permission', () => {

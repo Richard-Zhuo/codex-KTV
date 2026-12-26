@@ -112,7 +112,7 @@ function renderFormal() {
   const sections = ctx.formal.workspace.sections;
   const grants = new Set(ctx.formal.session.permissionIds);
   const available = {
-    rooms: sections.rooms, retail: grants.has('retail.sale'),
+    rooms: sections.rooms || ['refundPayment','reversePayment','cancelOrder'].some(a=>ctx.formal.workspace.financial?.capabilities?.[a]?.allowed), retail: grants.has('retail.sale'),
     deposits: sections.deposits,
     tasks: sections.financial || sections.roomIssueReviews || sections.inventoryReviews ||
       sections.incidents || sections.expenses || sections.orders,
@@ -137,7 +137,7 @@ function renderFormal() {
   const writable = ctx.formal.state.isWritable() && flow.phase === 'idle' &&
     !ctx.formal.renderFailed;
   const navigation = [['rooms','房态'],['retail','零售'],['deposits','寄取酒'],
-    ['tasks','待办'],['report','报表'],['mine','我的']]
+    ['report','报表'],['mine','我的']]
     .filter(([id]) => available[id]);
   const label = error => deviceOpeningRejectionText(error) ?? ({
     unauthenticated: '登录已失效，请重新登录。',
@@ -162,7 +162,7 @@ function renderFormal() {
       : error ? `<p class="notice" role="alert">${label(error)}${error.requestId ? ` 查询编号：${esc(error.requestId)}` : ''}</p>` : '';
   const connection = writable ? '已连接正式营业状态' :
     model.stale || !navigator.onLine ? '连接中断 · 历史快照只读' : '正在确认服务器状态 · 暂停写入';
-  ctx.app.innerHTML = `<header class="topbar"><a class="brand" href="/" data-action="home"><span class="brand-mark">金</span><span>金碧辉煌<small>KTV · 门店运营</small></span></a><div class="header-actions"><span class="identity"><span class="avatar">${esc(currentUser().name.slice(0,1))}</span>${esc(currentUser().name)}</span><button class="secondary" data-action="formalLogout">退出登录</button></div></header><main id="main"><div class="connection"><span class="online-dot"></span>${connection}<span>服务器版本 ${esc(model.snapshot.revision)} · ${date(ctx.state.clock)} ${slot(ctx.state.clock)==='day'?'下午场':slot(ctx.state.clock)==='night'?'夜间场':'非营业时间'}</span></div>${notice}<button class="quiet" data-action="formalRefresh">重新读取服务器状态</button>${content}</main><nav class="bottom-nav" aria-label="营业导航">${navigation.map(([id,name]) => `<button data-action="nav" data-page="${id}" class="${ctx.page===id?'selected':''}" ${ctx.page===id?'aria-current="page"':''}>${name}</button>`).join('')}</nav>`;
+  ctx.app.innerHTML = `<header class="topbar"><a class="brand" href="/" data-action="home"><span class="brand-mark">金</span><span>金碧辉煌<small>KTV · 门店运营</small></span></a><div class="header-actions"><span class="identity"><span class="avatar">${esc(currentUser().name.slice(0,1))}</span>${esc(currentUser().name)}</span><button class="secondary" data-action="formalLogout">退出登录</button></div></header><main id="main"><div class="connection"><span class="online-dot"></span>${connection}<span>${date(ctx.state.clock)} · 版本 ${esc(model.snapshot.revision)}</span></div>${notice}<button class="quiet" data-action="formalRefresh">重新读取服务器状态</button>${content}</main><nav class="bottom-nav" aria-label="营业导航">${navigation.map(([id,name]) => `<button data-action="nav" data-page="${id}" class="${ctx.page===id?'selected':''}" ${ctx.page===id?'aria-current="page"':''}>${name}</button>`).join('')}</nav>`;
 }
 
 function render() {
@@ -184,7 +184,7 @@ function render() {
     : ctx.page==='rooms'?roomsPage():ctx.page==='retail'?retailPage():ctx.page==='deposits'?depositPage():ctx.page==='tasks'?taskCenterPage():ctx.page==='manage'?systemManagementPage():ctx.page==='expenses'?expensesPage():ctx.page==='procurement'?procurementPage():ctx.page==='incidents'?incidentPage():ctx.page==='report'?reportPage():minePage();
   const navItems = ctx.APP_ENTRY === 'admin'
     ? (canManage ? [['manage','▧','系统']] : [])
-    : [['rooms','▦','房间'],...(allowedPermission('retail.sale')?[['retail','▣','零售']]:[]),['deposits','▤','存取酒'],['tasks','✓','待办'],...(allowedPermission('report.view')?[['report','▤','报表']]:[]),['mine','○','我的']];
+    : [['rooms','▦','房间'],...(allowedPermission('retail.sale')?[['retail','▣','零售']]:[]),['deposits','▤','存取酒'],...(allowedPermission('report.view')?[['report','▤','报表']]:[]),['mine','○','我的']];
   const portalLink = ctx.APP_ENTRY === 'admin'
     ? '<a class="entry-link" href="/">员工系统</a>'
     : canManage ? '<a class="entry-link" href="/admin">系统管理</a>' : '';

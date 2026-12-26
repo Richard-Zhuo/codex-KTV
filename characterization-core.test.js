@@ -166,7 +166,7 @@ test('多笔付款：分次收钱累计、结账免零记录与超收拒绝', ()
   assert.throws(() => apply(s2, 'settle', { order: s2.orders[0].id, payments: [{ method: '现金', amount: 16801 }] }), /不能超过/);
 });
 
-test('特殊差额需要店长审核：待审占房，批准结清，驳回保留实收及余额', () => {
+test('超过10元抹零仅老板可批准：待审占房，批准结清，驳回保留实收及余额', () => {
   let s = stocked(initialState());
   s.clock = at('20:00');
   s.user = 'shaoBoss';
@@ -179,8 +179,10 @@ test('特殊差额需要店长审核：待审占房，批准结清，驳回保�
   assert.equal(outstanding(s.orders[0]), 2800);
   assert.equal(s.rooms.find(r => r.id === 'V01').order, id);
   const collectedBefore = collected(s);
-  // 店长批准（提交人 shaoBoss 本人不持 review.self → 由老板娘/店长身份 wife 审批）
+  // 店长不可批准超额抹零；老板批准他人的申请
   s.user = 'wife';
+  assert.throws(()=>apply(s,'approveRounding',{order:id}),/仅老板/);
+  s.user = 'zhuBoss';
   s = apply(s, 'approveRounding', { order: id });
   assert.equal(s.orders[0].roundingReview.status, '已批准');
   assert.equal(collected(s), collectedBefore);

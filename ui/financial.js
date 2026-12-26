@@ -10,7 +10,7 @@ let confirmation=null;
 export const financialStatus=value=>({'待审核':'待审批','已批准':'已批准，待实际执行','已驳回':'已拒绝','已执行':'已执行完成'})[value]??'状态待核对';
 const positive=value=>{const n=cents(String(value??''));if(n<=0)throw Error('请输入大于零的金额');return n;};
 const data=()=>ctx.formal?.workspace?.financial;
-const orderLabel=(f,id)=>{const o=f.orders?.find(o=>o.id===id)??ctx.state?.orders?.find(o=>o.id===id);return o?.room?'房间 '+o.room:'订单编号 '+id;};
+const orderLabel=(f,id)=>{const o=f.orders?.find(o=>o.id===id)??ctx.state?.orders?.find(o=>o.id===id);return (o?.room?'房间 '+o.room:'零售订单')+(o?.createdAt||o?.time?' · '+date(o.createdAt||o.time):'');};
 const paymentLabel=(f,p)=>orderLabel(f,p.orderId)+' · '+money(p.amount)+' '+p.method+' · '+date(p.occurredAt);
 export function buildFinancialIntent(f,action,values){
  if(!f||!titles[action])throw Error('当前账号没有这项资金操作权限');
@@ -43,7 +43,7 @@ export function buildFinancialIntent(f,action,values){
      Object.assign(payload,{refundChannel:values.refundChannel,refundFundingSource:source});
     }
    }else if(action==='cashOut'){amount=positive(values.amount);payload={amountCents:amount,reason};object='当前收银抽屉';}
-   else{const o=f.orders.find(o=>o.id===values.order);if(!o)throw Error('请选择服务器提供的订单');payload={order:o.id,reason};object=o.room?'房间 '+o.room:'订单编号 '+o.id;}
+   else{const o=f.orders.find(o=>o.id===values.order);if(!o)throw Error('请选择服务器提供的订单');payload={order:o.id,reason};object=o.room?'房间 '+o.room:'零售订单';}
    actual=action==='cancelOrder'||f.capabilities[action].mode==='DIRECT';
   }
  }
@@ -62,10 +62,10 @@ function confirmIntent(i){
  openDialog('最终确认 · '+titles[i.action],summary(i)+'<label class="financial-confirm"><input type="checkbox" name="confirmed" value="yes" required> '+esc(i.confirmation)+'</label>',
  i.actual?'确认登记'+titles[i.action]:i.action==='approveFinancialAdjustment'?'确认批准':i.action==='rejectFinancialAdjustment'?'确认驳回':'确认提交申请','financialConfirm');
 }
-export function financialOrderActions(orderId){
+export function financialOrderActions(orderId=""){
  const f=data();if(!f)return '';
  return '<div class="action-grid financial-actions">'+['refundPayment','reversePayment','cancelOrder'].filter(a=>f.capabilities[a]?.allowed)
- .map(a=>btn(titles[a],'financialStart','data-kind="'+a+'" data-id="'+esc(orderId)+'"')).join('')+'</div>';
+ .map(a=>btn(titles[a],'financialStart','data-kind="'+a+'"'+(orderId?' data-id="'+esc(orderId)+'"':''))).join('')+'</div>';
 }
 export function financialPanel({reviews=true}={}){
  const f=data();if(!f)return ctx.formal&&!reviews?'<p class="muted">当前账号没有资金操作权限。</p>':'';
@@ -77,7 +77,7 @@ export function financialPanel({reviews=true}={}){
  (r.canExecute?btn('确认实际执行','financialExecute','data-request="'+esc(r.requestId)+'"','primary full'):'')+
  (r.submittedByDisplayName&&r.canApprove?'<div class="inline-actions">'+btn('批准','financialApprove','data-request="'+esc(r.requestId)+'"','primary')+btn('驳回','financialReject','data-request="'+esc(r.requestId)+'"','danger')+'</div>':'')+
  (r.status==='已批准'?'<p class="notice">已批准，待实际执行。请勿将审批视为退款或取现完成。</p>':'')+'</article>').join('');
- const launch=['refundPayment','reversePayment','cashOut','cancelOrder'].filter(a=>f.capabilities[a]?.allowed)
+ const launch=['cashOut'].filter(a=>f.capabilities[a]?.allowed)
   .map(a=>btn(titles[a],'financialStart','data-kind="'+a+'"')).join('');
  const error=ctx.formal.lastFinancialAction&&ctx.formal.lastError?'<p class="notice" role="alert">'+financialErrorText(ctx.formal.lastError)+'</p>':'';
  return '<section class="financial-section"><div class="section-title"><h2>资金操作</h2><span>以服务器状态为准</span></div>'+error+

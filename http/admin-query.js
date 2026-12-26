@@ -88,7 +88,7 @@ export function projectAdminSnapshot(head, context) {
       const reviewFacts = validSubmitter ? createTrustedReviewFacts({
         submittedByPrincipalId: submitter,
         exceptionalSelfApprovalRequired: type === 'rounding' &&
-          summary.exceptionalSelfApprovalRequired === true
+          (summary.exceptionalSelfApprovalRequired === true || summary.amount > 1000)
       }) : null;
       summary.canApprove = !!reviewFacts && authorizeReviewCommand({
         principal, action: actionByType[type], reviewFacts }).allowed;

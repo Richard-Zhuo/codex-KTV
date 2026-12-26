@@ -210,7 +210,7 @@ function financialWorkspace(state, context, grants, employees) {
   if (grants.has('cash.out')) for (const f of state.cashOutflows ?? []) if (owns(f))
     results.push({kind:'CASH_OUT',...pick(f,['cashOutId','amountCents','occurredAt','businessDate','requestId','drawerHandoverId'])});
   return {capabilities,requests,payments,drawer,results,
-    orders:grants.has('order.cancel') ? rows(state.orders, o => pick(o,['id','kind','room','status'])) : []};
+    orders:grants.has('order.cancel') ? rows(state.orders, o => pick(o,['id','kind','room','status','time','createdAt'])) : []};
 }
 
 export function projectEmployeeWorkspace(state, context, {
@@ -239,7 +239,11 @@ export function projectEmployeeWorkspace(state, context, {
     handovers: any(grants, ['handover', 'report.view'])
   };
   if (!Object.values(sections).some(Boolean)) return null;
-  const workspace = { serverNow, sections };
+  const workspace = { serverNow, sections, businessTimeZone,
+    canApproveExcessRounding: context.policyAttributesConfigured === true && (context.policyAttributeIds ?? []).includes('rounding.self.excess'),
+    canResetEmployeePassword: grants.has('backend.view') && context.policyAttributesConfigured === true && (context.policyAttributeIds ?? []).includes('rounding.self.excess') };
+  // Only display names are used in visible fields; principal IDs remain internal references.
+  if (workspace.canResetEmployeePassword) workspace.passwordResetEmployees = employees.filter(e=>e.enabled !== false && e.principalId && e.principalId !== context.principalId).map(e=>pick(e,['employeeId','displayName']));
   if (sections.financial) workspace.financial = financialWorkspace(state, context, grants, employees);
   const actorEmployee = employees.find(item => item.principalId === context.principalId &&
     item.enabled !== false);
@@ -329,5 +333,12 @@ export function projectEmployeeWorkspace(state, context, {
   if (sections.handovers) workspace.handovers = rows(state.handovers,
     item => pick(item, ['id', 'time', 'person', 'actual', 'drawerCash',
       'expected', 'difference']));
+  const referenced = new Set([context.principalId]);
+  const identityFields = new Set(['recordedBy','person','submittedBy','submittedByPrincipalId','issueBy','issueApprovedBy','decidedBy','decidedByPrincipalId','requestedBy','approvedBy']);
+  const collect = value => { if(!value || typeof value!=='object')return; for(const [key,child] of Object.entries(value)){if(identityFields.has(key)&&typeof child==='string') referenced.add(child);else if(child&&typeof child==='object')collect(child);} };
+  collect(workspace);
+  const mapped=employees.filter(e=>referenced.has(e.principalId)&&e.displayName&&e.employeeId);
+  workspace.employeeNames=Object.fromEntries(mapped.map(e=>[e.principalId,e.displayName]));
+  workspace.employeeIdsByPrincipal=Object.fromEntries(mapped.map(e=>[e.principalId,e.employeeId]));
   return workspace;
 }

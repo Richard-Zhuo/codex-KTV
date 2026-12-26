@@ -78,10 +78,10 @@ for(const difference of [0,500,999,1000,1001]) test('settle ordinary boundary '+
   assert.equal(outstanding(order),difference>1000?difference:0);
   assert.deepEqual(order.sales,paymentOrder(f.state).sales);assert.equal(head.state.inventory.xl_green.count,null);assert.equal(head.state.inventory.bw.count,0);
 });
-for(const difference of [999,1000,1001]) test('settle special difference '+difference+' cents still requires note and review',async()=>{
+for(const difference of [999,1000,1001]) test('settle special difference '+difference+' cents is amount-driven',async()=>{
   const f=fixture(),cmd=settleCommand('special',0,difference,{differenceType:'特殊情况',differenceNote:' Synthetic special reason '});
   await f.app.execute(cmd,f.credential);const order=paymentOrder((await f.memory.read()).state);
-  assert.equal(order.roundingReview.status,'待审核');assert.equal(order.roundingReview.note,'Synthetic special reason');assert.equal(order.roundingReview.submittedByPrincipalId,principalId);
+  assert.equal(Boolean(order.roundingReview),difference>1000);assert.equal(order.roundingNote,'Synthetic special reason');if(difference>1000)assert.equal(order.roundingReview.submittedByPrincipalId,principalId);
 });
 const decisions=[
   ['approveRounding','approve alone cannot self review',['rounding.approve'],['rounding.self.excess'],principalId,1001,false],
@@ -89,7 +89,8 @@ const decisions=[
   ['approveRounding','unconfigured excess fails closed',['rounding.approve','review.self'],null,principalId,1001,false],
   ['approveRounding','configured empty excess denies',['rounding.approve','review.self'],[],principalId,1001,false],
   ['approveRounding','all three conditions approve excess',['rounding.approve','review.self'],['rounding.self.excess'],principalId,1001,true],
-  ['approveRounding','foreign excess needs no self attribute',['rounding.approve'],null,otherPrincipalId,1001,true],
+  ['approveRounding','foreign excess requires owner attribute',['rounding.approve'],null,otherPrincipalId,1001,false],
+  ['approveRounding','owner approves foreign excess',['rounding.approve'],['rounding.self.excess'],otherPrincipalId,1001,true],
   ['approveRounding','self special 9.99 needs no excess attribute',['rounding.approve','review.self'],null,principalId,999,true],
   ['approveRounding','self special 10.00 needs no excess attribute',['rounding.approve','review.self'],[],principalId,1000,true],
   ['rejectRounding','approve alone cannot self reject',['rounding.approve'],['rounding.self.excess'],principalId,1001,false],

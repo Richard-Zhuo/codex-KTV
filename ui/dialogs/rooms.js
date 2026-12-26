@@ -1,3 +1,4 @@
+import { employeeDisplay } from '../context.js';
 import { isDevicePending } from '../device-progress.js';
 import { showOpeningProgress } from '../opening-progress.js';
 // Phase 7 自 app.js 迁入；唯一机械转换：模块级可变状态（state/page/filter/searchTerm/
@@ -25,24 +26,24 @@ function showRoom(id) {
   }
   const review=pendingRoomIssueReview(id);
   if (review) {
-    openDialog(`${id} · 恢复申请待审核`, `<p><b>恢复为空房</b>：${esc(review.fromStatus)} → 空闲</p><p class="muted">提交：${esc(review.submittedBy)} · ${date(review.submittedAt)}</p>${roomIssueEvidenceMarkup(review)}${allowedPermission('room.issue.approve')?btn('到待办中心审核','goReviewTasks','','secondary full'):'<p class="muted">请等待有房间恢复审核权限的人员处理。</p>'}`);
+    openDialog(`${id} · 恢复申请待审核`, `<p><b>恢复为空房</b>：${esc(review.fromStatus)} → 空闲</p><p class="muted">提交：${esc(employeeDisplay(review.submittedBy))} · ${date(review.submittedAt)}</p>${roomIssueEvidenceMarkup(review)}${allowedPermission('room.issue.approve')?btn('到待办中心审核','goReviewTasks','','secondary full'):'<p class="muted">请等待有房间恢复审核权限的人员处理。</p>'}`);
     return;
   }
   if (r.status==='故障/维护中') {
-    openDialog(`${id} · 故障/维护中`, `<p>${esc(r.issueType || '故障/维护中')}：${esc(r.issueNote || '已提交照片凭证')}</p><p class="muted">提交：${esc(r.issueBy || '未记录')} · ${r.issueApprovedBy?`历史审核：${esc(r.issueApprovedBy)}`:'标记无需审批'} · ${r.issueAt?date(r.issueAt):'时间未记录'}</p>${r.issueEvidencePhoto?`<a class="issue-proof" href="${esc(r.issueEvidencePhoto)}" target="_blank" rel="noreferrer"><img src="${esc(r.issueEvidencePhoto)}" alt="异常状态现场照片"><span>${esc(r.issueEvidencePhotoName || '查看现场照片')}</span></a>`:''}${allowedPermission('room.issue')?btn('申请恢复为空房','requestRoomRecovery',`data-id="${id}"`,'primary full'):'<p class="muted">当前身份没有提交恢复申请的权限。</p>'}`);
+    openDialog(`${id} · 故障/维护中`, `<p>${esc(r.issueType || '故障/维护中')}：${esc(r.issueNote || '已提交照片凭证')}</p><p class="muted">提交：${esc(employeeDisplay(r.issueBy || '未记录'))} · ${r.issueApprovedBy?`历史审核：${esc(employeeDisplay(r.issueApprovedBy))}`:'标记无需审批'} · ${r.issueAt?date(r.issueAt):'时间未记录'}</p>${r.issueEvidencePhoto?`<a class="issue-proof" href="${esc(r.issueEvidencePhoto)}" target="_blank" rel="noreferrer"><img src="${esc(r.issueEvidencePhoto)}" alt="异常状态现场照片"><span>${esc(r.issueEvidencePhotoName || '查看现场照片')}</span></a>`:''}${allowedPermission('room.issue')?btn('申请恢复为空房','requestRoomRecovery',`data-id="${id}"`,'primary full'):'<p class="muted">当前身份没有提交恢复申请的权限。</p>'}`);
     return;
   }
   if (r.order) { showOrder(r.order); return; }
   if (r.status==='待清洁') { openDialog(`${id} · 待清洁`, `<p>完成打扫后，点下方按钮恢复空房。</p>${allowedPermission('room.open')?btn('客人已到，提示后继续开房','openDirty',`data-id="${id}"`):''}`, allowedPermission('room.clean')?'打扫好了，恢复空房':'','clean',{room:id}); return; }
   const currentBooking=pendingReservations(id).find(booking=>reservationActiveAt(booking,ctx.state.clock));
-  if (r.status==='已预订' && currentBooking) { openDialog(`${id} · 当前场次预订`,`<p>预订日期 ${date(currentBooking.at)}</p><p>${esc(currentBooking.sessionLabel || '')}</p><p>预订方式：${esc(currentBooking.source || '未记录')}</p><p>预订人员：${esc(currentBooking.person || '未记录')}</p><p>${esc(currentBooking.note)||'无备注'}</p>${allowedPermission('room.open')?btn('客人到店，开房','open',`data-id="${id}"`):''}${allowedPermission('room.reserve')?btn('取消这笔预订','cancelReservation',`data-room="${id}" data-reservation="${currentBooking.id}"`,'danger'):''}${reservationListMarkup(id)}`); return; }
+  if (r.status==='已预订' && currentBooking) { openDialog(`${id} · 当前场次预订`,`<p>预订日期 ${date(currentBooking.at)}</p><p>${esc(currentBooking.sessionLabel || '')}</p><p>预订方式：${esc(currentBooking.source || '未记录')}</p><p>预订人员：${esc(employeeDisplay(currentBooking.person || '未记录'))}</p><p>${esc(currentBooking.note)||'无备注'}</p>${allowedPermission('room.open')?btn('客人到店，开房','open',`data-id="${id}"`):''}${allowedPermission('room.reserve')?btn('取消这笔预订','cancelReservation',`data-room="${id}" data-reservation="${currentBooking.id}"`,'danger'):''}${reservationListMarkup(id)}`); return; }
   openRoom(id);
 }
 
 function openRoom(id, dirty=false) {
   const r=ctx.state.rooms.find(r=>r.id===id), closed=slot(ctx.state.clock)==='closed';
   if(ctx.formal && isDevicePending(r)){showOpeningProgress(r);return;}
-  openDialog(`${id} · ${r.type}${closed?'预订':'开房'}`, closed?`<p class="notice">现在是非营业时段，只接受预订。</p>${bookingFields(true)}${reservationListMarkup(id)}`:`<p class="muted">${date(ctx.state.clock)} · ${slot(ctx.state.clock)==='day'?'白天纯唱':'夜间套餐'}</p>${dirty?'<p class="notice">房间尚未标记清洁。提交即确认可以接待客人。</p>':''}${reservationListMarkup(id)}${ctx.formal?`<label>归属员工<select name="creditedEmployeeId" required>${employeeOptions()}</select></label>`:''}<label>开房渠道<select name="openSource">${options(OPENING_SOURCES.map(source=>[source,source||'线下（默认）']),'')}</select></label>${slot(ctx.state.clock)==='night'?`<label>客人选哪种酒水<select name="beer">${options(openingGiftChoices(),'bw')}</select></label><section id="initial-mix" class="initial-mix" hidden><div class="split"><b>首次配酒水</b><span id="mix-total" class="badge"></span></div><p class="muted">开房前直接选好种类和支数；开房后再调整请点“换酒水”。</p><div id="mix-items"></div>${btn('＋ 添加一种酒水','addInitialMix','','secondary full')}</section>`:'<p>白天不带赠饮，可开房后另行加购。</p>'}<div id="quote-box"></div>${!dirty&&r.status==='空闲'&&allowedPermission('room.reserve')?btn('预订其他未来场次','reserveFuture',`data-id="${id}"`,'quiet'):''}`,closed?'确认预订':'确认开房',closed?'reserve':'open',{room:id,acceptDirty:dirty?'yes':''});
+  openDialog(`${id} · ${r.type}${closed?'预订':'开房'}`, closed?`<p class="notice">现在是非营业时段，只接受预订。</p>${bookingFields(true)}${reservationListMarkup(id)}`:`<p class="muted">${date(ctx.state.clock)} · ${slot(ctx.state.clock)==='day'?'白天纯唱':'夜间套餐'}</p>${dirty?'<p class="notice">房间尚未标记清洁。提交即确认可以接待客人。</p>':''}${reservationListMarkup(id)}${ctx.formal?`<label>归属员工<select name="creditedEmployeeId" required>${employeeOptions()}</select></label>`:''}<label>开房渠道<select name="openSource">${options(OPENING_SOURCES.map(source=>[source,source||'线下（默认）']),'')}</select></label>${slot(ctx.state.clock)==='night'?`<label>客人选哪种酒水<select name="beer">${options(openingGiftChoices(),'bw')}</select></label><section id="initial-mix" class="initial-mix" hidden><div class="split"><b>首次配酒水</b><span id="mix-total" class="badge"></span></div><p class="muted">选好种类和支数。</p><div id="mix-items"></div>${btn('＋ 添加一种酒水','addInitialMix','','secondary full')}</section>`:'<p>白天不带赠饮，可开房后另行加购。</p>'}<div id="quote-box"></div>${!dirty&&r.status==='空闲'&&allowedPermission('room.reserve')?btn('预订其他未来场次','reserveFuture',`data-id="${id}"`,'quiet'):''}`,closed?'确认预订':'确认开房',closed?'reserve':'open',{room:id,acceptDirty:dirty?'yes':''});
   if (closed) setupBookingFields();
   else {
     const f=ctx.modal.querySelector('form');
@@ -67,7 +68,8 @@ function openRoom(id, dirty=false) {
 }
 
 function openBookingDialog(id) {
-  openDialog(`${id} · 预订未来场次`,bookingFields(true),'确认预订','reserve',{room:id});
+  if(!ctx.state.rooms.some(room=>room.id===id))throw Error('请选择有效房间');
+  openDialog('预订未来场次',bookingFields(true),'确认预订','reserve',{room:id});
   setupBookingFields();
 }
 

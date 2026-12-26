@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { assertPasswordInput, derivePassword, verifyAbsentPassword, verifyPassword } from './password.js';
 import { digestSessionToken, issueSessionToken } from './session-token.js';
-import { PERMISSION_IDS } from '../shared/identity.js';
+import { PERMISSION_IDS, AuthorizationDenied } from '../shared/identity.js';
+import { revalidateSessionInTransaction } from './session-revalidation.js';
+import { EXCESS_ROUNDING_SELF } from '../ledger/command-policy.js';
 
 const invalidCredentials = Object.freeze({ ok: false, code: 'invalid-credentials' });
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -108,6 +110,24 @@ export function createAuthService({
     else rateLimiter.recordFailure(loginIdentifier);
     return result;
   }
+  async function resetEmployeePassword({employeeId,newPassword}, {tokenDigest}) {
+    assertPrincipalId(employeeId); assertPasswordInput(newPassword);
+    return store.runTransaction(async tx=>{
+      const actor=await revalidateSessionInTransaction({port:tx,tokenDigest});
+      if(!actor || !actor.permissionIds.includes('backend.view') || !actor.policyAttributesConfigured || !actor.policyAttributeIds.includes(EXCESS_ROUNDING_SELF)) throw new AuthorizationDenied('password-reset-owner-required');
+      const target=await tx.locateEmployeeAccount(employeeId);
+      if(!target || target===actor.principalId) throw new AuthorizationDenied('invalid-password-reset-target');
+      const account=await tx.lockAccount(target);
+      if(!account?.enabled || !await tx.lockEmployeeAccount(employeeId,target)) throw new AuthorizationDenied('invalid-password-reset-target');
+      const credential=await derivePassword(newPassword);
+      const sessions=await tx.listUnrevokedSessions(target);
+      await tx.replaceCredential(target,credential);
+      for(const sessionId of sessions){if(!await tx.revokeSession(sessionId))throw Error('旧会话撤销失败');await tx.appendEvent({principalId:target,sessionId,eventType:'session-revoked'});}
+      // Existing audit columns: target principal + authenticated initiating session, no secret.
+      await tx.appendEvent({principalId:target,sessionId:actor.sessionId,eventType:'credential-rotated',reasonCode:'owner-password-reset'});
+      return {ok:true};
+    });
+  }
   async function authenticateSession(token) {
     const digest = digestSessionToken(token);
     if (!digest) return null;
@@ -200,6 +220,6 @@ export function createAuthService({
     });
   }
 
-  return Object.freeze({ createAccount, login, changeOwnPassword, authenticateSession, logout, revokeSession,
+  return Object.freeze({ createAccount, login, changeOwnPassword, resetEmployeePassword, authenticateSession, logout, revokeSession,
     disableAccount, rotateCredential, grantPermission, revokePermission });
 }

@@ -149,7 +149,7 @@ export function authorizeReviewCommand({ principal, action, reviewFacts }) {
   if (self && !principal.permissionIds.includes('review.self')) {
     return result(false, action, 'missing-review-self', allOf);
   }
-  const exceptionalApproval = self && action === 'approveRounding' &&
+  const exceptionalApproval = action === 'approveRounding' &&
     reviewFacts.exceptionalSelfApprovalRequired;
   if (exceptionalApproval && !principal.policyAttributeIds.includes(EXCESS_ROUNDING_SELF)) {
     return result(false, action, 'missing-policy-attribute', allOf, [], null, null, [EXCESS_ROUNDING_SELF]);

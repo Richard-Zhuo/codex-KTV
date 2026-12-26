@@ -40,7 +40,7 @@ function header(session) {
     : ''}</header>`;
 }
 function loginPage(error) {
-  return `${header(null)}<main><section class="panel staff-auth"><h1>员工登录</h1><p class="muted">使用门店正式账号及密码</p>${errorNotice(error)}<form id="staff-login"><label>账号<input name="loginIdentifier" autocomplete="username" required maxlength="191"></label><label>密码<input name="password" type="password" autocomplete="current-password" required></label><button class="primary full" type="submit">登录并读取门店状态</button></form></section></main>`;
+  return `${header(null)}<main><section class="panel staff-auth"><h1>员工登录</h1><p class="muted">使用门店正式账号及密码</p>${errorNotice(error)}<form id="staff-login"><label>账号<input name="loginIdentifier" autocomplete="username" required maxlength="191"></label><label>密码<input name="password" type="password" autocomplete="current-password" required></label><button class="primary full" type="submit">登录并读取门店状态</button></form><button type="button" class="secondary full" data-action="forgotPassword">忘记密码</button><p id="forgot-password-hint" class="notice" hidden>忘记密码请联系卓老板重置</p></section></main>`;
 }
 function statusPage(model, title, detail) {
   return `${header(model.session)}<main><section class="panel staff-auth"><h1>${title}</h1><p class="muted">${detail}</p>${errorNotice(model.error)}<button class="secondary full" data-action="formalRefresh">重新连接</button></section></main>`;
@@ -75,7 +75,8 @@ async function display(model) {
       return;
     }
     ctx.state = projected;
-    ctx.formal ??= { mode: 'http', flow, state, lastError: null };
+    ctx.formal ??= { mode: 'http', flow, state, client, lastError: null };
+    if (ctx.formal.session?.principalId !== model.session.principalId) ctx.formal.reportRead = null;
     ctx.formal.session = model.session;
     ctx.formal.workspace = model.snapshot.view.workspace;
     ctx.formal.reviewSections = model.snapshot.view.reviewSections ?? [];
@@ -135,6 +136,7 @@ app.addEventListener('click', async event => {
   const target = event.target.closest('[data-action]');
   if (!target) return;
   const action = target.dataset.action;
+  if(action==='forgotPassword'){document.querySelector('#forgot-password-hint').hidden=false;return;}
   if (!['formalLogout', 'formalRefresh', 'formalRetryUnknown',
     'formalRefreshKnown'].includes(action)) return;
   event.preventDefault();

@@ -97,3 +97,16 @@ test('existing mixed-case grants are stored verbatim without accepting invented 
   }
   assert.deepEqual(calls, before);
 });
+
+
+test('老板重置其他员工密码，在同一事务认证、哈希、撤销会话并审计',async()=>{
+ const actor='00000000-0000-4000-8000-000000000001',target='00000000-0000-4000-8000-000000000002',employee='00000000-0000-4000-8000-000000000003',session='00000000-0000-4000-8000-000000000004';
+ const tokenDigest=Buffer.alloc(32,1),events=[],revoked=[];let credential,owner=false;
+ const tx={locateSessionByDigest:async()=>({principalId:actor,sessionId:session}),lockAccount:async id=>({principalId:id,enabled:true,credentialVersion:'1',policyAttributesConfigured:true}),lockSessionById:async()=>({principalId:actor,sessionId:session,tokenDigest,credentialVersion:'1',revoked:false,idleExpiresAt:'2026-12-27T00:00:00.000000Z',absoluteExpiresAt:'2026-12-27T00:00:00.000000Z'}),
+ listGrants:async()=>['backend.view'],listPolicyAttributes:async()=>owner?['rounding.self.excess']:[],readDbNow:async()=> '2026-12-26T00:00:00.000000Z',locateEmployeeAccount:async()=>target,lockEmployeeAccount:async(e,p)=>e===employee&&p===target,findSessionByDigestForUpdate:async()=>({principalId:target,sessionId:'old-one',revoked:revoked.includes('old-one'),enabled:true,idleValid:true,absoluteValid:true,sessionVersion:'1',accountVersion:credential?'2':'1'}),listUnrevokedSessions:async()=>['old-one','old-two'],replaceCredential:async(id,value)=>{assert.equal(id,target);credential=value;},revokeSession:async id=>{revoked.push(id);return true;},appendEvent:async event=>events.push(event)};
+ const service=createAuthService({store:{runTransaction:fn=>fn(tx)},rateLimiter:createMemoryLoginRateLimiter()});
+ await assert.rejects(service.resetEmployeePassword({employeeId:employee,newPassword:'synthetic-new-password'},{tokenDigest}));assert.equal(credential,undefined);assert.deepEqual(revoked,[]);
+ owner=true;assert.deepEqual(await service.resetEmployeePassword({employeeId:employee,newPassword:'synthetic-new-password'},{tokenDigest}),{ok:true});
+ assert.equal(await verifyPassword('synthetic-new-password',credential),true);assert.equal(await verifyPassword('synthetic-old-password',credential),false);assert.deepEqual(revoked,['old-one','old-two']);assert.equal(await service.authenticateSession(issueSessionToken().token),null);
+ assert.deepEqual(events.at(-1),{principalId:target,sessionId:session,eventType:'credential-rotated',reasonCode:'owner-password-reset'});assert.ok(!JSON.stringify(events).includes('synthetic-new-password'));
+});

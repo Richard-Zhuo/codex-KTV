@@ -120,6 +120,17 @@ export function createEmployeeApiClient({
       }
       return Object.freeze({ revision: data.revision, view: data.view });
     },
+    async getFinancialReport(query, options) {
+      const params = new URLSearchParams({fromBusinessDate:query.fromBusinessDate,toBusinessDate:query.toBusinessDate,
+        paymentFrom:query.paymentInterval.from,paymentTo:query.paymentInterval.to});
+      const data = await request('GET', '/api/v1/store/snapshot?' + params, undefined, options);
+      const report=data.view?.financialReport;
+      if (!Number.isSafeInteger(data.revision) || !report?.totals || !report?.financialFlows || !Array.isArray(report.categoryRows) || !Array.isArray(report.sellerRows) || JSON.stringify(report.query)!==JSON.stringify(query)) throw new HttpApiError('internal_error', 200);
+      return {revision:data.revision, report, orders:data.view.workspace?.orders??[]};
+    },
+    async resetEmployeePassword(employeeId, newPassword) {
+      return request('POST', '/api/v1/auth/reset-employee-password', {employeeId,newPassword}, {csrf:true});
+    },
     async getAdminSnapshot(options) {
       const data = await request('GET', '/api/v1/admin/snapshot',
         undefined, options);

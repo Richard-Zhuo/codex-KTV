@@ -415,8 +415,8 @@ Meituan production redemption = NOT ENABLED。Fake Gateway 仅用于显式隔离
 - “结账”汇总剩余未收费用，完成后房间才转待清洁。
 - 收钱和结账均支持微信、支付宝、现金、美团、抖音多笔付款，合计必须匹配。
 - 正式 trusted collect／pay 分别只检查 payment.collect／payment.settle；实际操作者、权限和付款时间只取同事务 session context。collect／pay／settle 的新 payment 生成安全随机 UUID paymentId，保存 occurredAt=dbNow、recordedByPrincipalId；person/time 只作可信兼容快照，不复制客户端身份或 ID。旧付款不回填，不按姓名推断。collect 收足当前 charge 后继续营业，pay 无免零且收足全部余款后转待清洁；原金额、渠道、charge 顺序和赠酒待确认阻断不变。付款、订单／房态、revision、operation、audit 同一原子提交；拒绝授权不占 key，重试原 key 只返回原终态。可信付款的独立资金口径与营业日冻结见下文 K05 契约。
-- 正式 trusted settle 保持 payment.settle 及现有金额／说明校验，结清时机遵循本条修复后的免零生效规则。需审核的 roundingReview 保存 session 的 submittedByPrincipalId 和冻结 DB submittedAt；approveRounding／rejectRounding 从锁定 review 读取此 principal，均要求 rounding.approve，本人另需 review.self。只有实际免零 >1000 分的本人批准再要求已配置的 DB rounding.self.excess；本人驳回和 ≤1000 分特殊情况本人批准不要求该属性。payload 身份／角色／属性无效；legacy 无可信申请 principal 或免零事实无法安全解释时两决定均授权拒绝且不占 key。决定保存 decidedByPrincipalId／DB decidedAt，姓名仅显示。K01／K06 本批修复：需审核时仅提交真实 payment 和 pending review，订单保持营业、房间保持占用；批准使免零生效，重新核对余额为零时才与决定一同关单及转待清洁。驳回不生效，已收 payment 保留，不退款、不自动补款或再结算。
-- 正式免零差额不超过 10 元时，现场可直接免零，主要用于凑整 5 元或整 10 元（例如应付 168 元下调至 160 元）；免零不得超过实际未收金额或造成负数应付；超过 10 元须进入审批，未经批准不得当作已收或完成合法结账。卓老板可以批准本人超额免零；老板娘、邵叔、雄老板不能自批，须由其他有权人员批准。卓益没有最终结账权限，不能借免零审批绕过该限制。普通 ≤10 元直接免零与真实付款、关单和房态在同一事务生效；显式特殊情况仍需说明并审核。
+- 正式 trusted settle 保持 payment.settle 及现有金额／说明校验，结清时机遵循本条修复后的免零生效规则。需审核的 roundingReview 保存 session 的 submittedByPrincipalId 和冻结 DB submittedAt；approveRounding／rejectRounding 从锁定 review 读取此 principal，均要求 rounding.approve，本人另需 review.self。实际免零 >1000 分的批准（无论申请人是谁）均要求已配置的 DB rounding.self.excess；本人驳回和 ≤1000 分特殊情况本人批准不要求该属性。payload 身份／角色／属性无效；legacy 无可信申请 principal 或免零事实无法安全解释时两决定均授权拒绝且不占 key。决定保存 decidedByPrincipalId／DB decidedAt，姓名仅显示。K01／K06 本批修复：需审核时仅提交真实 payment 和 pending review，订单保持营业、房间保持占用；批准使免零生效，重新核对余额为零时才与决定一同关单及转待清洁。驳回不生效，已收 payment 保留，不退款、不自动补款或再结算。
+- 正式免零差额不超过 10 元时，现场可直接免零，主要用于凑整 5 元或整 10 元（例如应付 168 元下调至 160 元）；免零不得超过实际未收金额或造成负数应付；超过 10 元须进入审批，未经批准不得当作已收或完成合法结账。超过10元只允许具有 rounding.approve 及已配置 rounding.self.excess 属性的老板批准；本人申请仍须 review.self。其他人员可按原权限驳回，不可批准超额免零。卓益没有最终结账权限，不能借免零审批绕过该限制。普通 ≤10 元直接免零与真实付款、关单和房态在同一事务生效；新结账统一按差额金额决定是否审批，10元内可留空说明且免审批；员工端超过10元要求填写说明；兼容旧普通免零请求，但金额门禁不变。历史已生成审核记录不改写。
 - `outstanding = max(0, total − 原有有效 payments 合计 − 已生效免零)`。当前 `rounding` 与可选 `roundingHistory` 只计入明确无 review 的普通 ≤1000 分直免，以及金额一致且状态明确为已批准的 review；pending、rejected、状态或金额不明的 legacy 记录均不抵扣。后续合法 pay／settle 替换当前免零字段前保留原事实快照，不回填未知状态。免零不生成 payment、不计资金流水；不把免零计入资金流水；双口径报表见下文。
 - 所有演示身份均可从结账申请挂账。手机号或顾客姓名至少填写一个，挂账备注和经办签名必填；只挂尚未收取的余额。
 - 挂账金额不超过 1000 元由店长审批，超过 1000 元由老板审批；提单起 24 小时到期，挂账不计入实收。
@@ -536,3 +536,10 @@ The optional COS publisher must consume only a locally verified encrypted backup
 ### 员工端弹窗导航
 
 一级弹窗仅显示关闭。子弹窗可逐级返回，房间、账单和库存总览按最新状态重绘。实体不存在时关闭。关闭后清空层级，返回不触发提交。
+
+## 2026-12-26 员工端运营优化
+
+- 正式报表按服务器营业日与显式区间查询；不使用设备自然日替代冻结营业日。
+- 预订使用房号；员工姓名与内部身份标识分离；增购赠送提示按6支半打向下取整。
+- 高风险资金操作集中在房态底部，待办从我的页面进入。
+- 忘记密码联系卓老板；仅同时拥有 backend.view 与已配置 rounding.self.excess 属性的正式账号可重置其他在职绑定账号，事务内重新认证、哈希、撤销原会话和审计；无注册入口，无表结构变化。

@@ -65,7 +65,7 @@ test('前测·多笔付款分次收款：收费组顺序、剩余款、失败不
   assert.deepEqual(s, snapshot);
 });
 
-test('前测·结账抹零：免零差额入 rounding，特殊情况触发店长审核', () => {
+test('前测·结账抹零：免零差额入 rounding，超过10元触发老板审批', () => {
   let s = opened();
   const id = s.orders[0].id;
   // 半打 5900：先分两笔收齐 5900，结账时收 28900，余 29000 免零 100
@@ -87,7 +87,7 @@ test('前测·结账抹零：免零差额入 rounding，特殊情况触发店长
   s2 = apply(s2, 'settle', { order: id2, payments: [{ method: '现金', amount: 14000 }], differenceType: '特殊情况', differenceNote: '客人醉酒闹事减免' });
   assert.equal(s2.orders[0].rounding, 2800);
   assert.equal(s2.orders[0].roundingReview.status, '待审核');
-  assert.equal(s2.orders[0].roundingReview.approver, '店长');
+  assert.equal(s2.orders[0].roundingReview.approver, '老板');
   // 超收被拒（用未结账的新订单验证）
   let s3 = opened('bw', 'V05');
   const id3 = s3.orders[0].id;

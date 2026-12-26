@@ -56,6 +56,14 @@ export function createHttpApi(options) {
       const requestId = req.ktvRequestId ?? auth.newRequestId();
       try {
         if (await auth.handleAuth(req, res, path, requestId)) return true;
+        if(path==='/api/v1/auth/reset-employee-password') {
+          const session=await auth.resolve(req); auth.requireCsrf(req,session);
+          if(req.method!=='POST'||url.search||typeof options.authService.resetEmployeePassword!=='function')throw new HttpBoundaryError('invalid_input');
+          const body=await readJson(req);
+          if(!exactKeys(body,['employeeId','newPassword'])||typeof body.employeeId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.employeeId)||typeof body.newPassword!=='string'||!body.newPassword||Buffer.byteLength(body.newPassword,'utf8')>1024)throw new HttpBoundaryError('invalid_input');
+          await options.authService.resetEmployeePassword(body,session.credential);
+          sendJson(res,200,{ok:true},{'X-Request-Id':requestId});return true;
+        }
         if (path.startsWith('/api/v1/commands/')) {
           const session = await auth.resolve(req);
           auth.requireCsrf(req, session);

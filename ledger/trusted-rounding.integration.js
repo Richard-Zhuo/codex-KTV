@@ -32,10 +32,10 @@ export async function testTrustedRounding({t,pool,setup,auth,table,provision,see
     for(const p of records){assert.match(p.paymentId,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
       assert.equal(p.occurredAt,dbNow);assert.equal(p.time,dbNow);assert.equal(p.recordedByPrincipalId,login.principalId);assert.equal(p.person,null);assert.equal(p.chargeId,'settlement');}
     assert.deepEqual(order.payments.slice(0,old.payments.length),old.payments);assert.equal(order.rounding,difference);
-    assert.equal(Boolean(order.roundingReview),special||difference>1000);
+    assert.equal(Boolean(order.roundingReview),difference>1000);
     if(order.roundingReview){assert.equal(order.roundingReview.status,'待审核');assert.equal(order.roundingReview.submittedByPrincipalId,login.principalId);
       assert.equal(order.roundingReview.submittedAt,dbNow);assert.equal(order.roundingReview.submittedBy,null);assert.equal(order.roundingReview.submittedById,'');}
-    if(special||difference>1000){
+    if(difference>1000){
       assert.equal(order.status,'营业中');assert.equal(Object.hasOwn(order,'closedAt'),false);
       assert.deepEqual(actual.head.state.rooms,original.rooms);assert.equal(outstanding(order),difference);
     }else{
@@ -93,7 +93,7 @@ export async function testTrustedRounding({t,pool,setup,auth,table,provision,see
     const login=await provisionFor('settle'),id='rounding-boundary-'+difference,original=await pending(id),run=runFor(id);
     await run.app.execute(settleCommand('boundary',0,difference),login.credential);paymentFacts(await inspect(id),original,login,run.context().dbNow,difference);
   });
-  for(const difference of [999,1000,1001])await t.test('settle trusted: special '+difference+' cents remains pending with note',async()=>{
+  for(const difference of [999,1000,1001])await t.test('settle trusted: special '+difference+' cents uses amount-driven review',async()=>{
     const login=await provisionFor('settle'),id='rounding-special-'+difference,original=await pending(id),run=runFor(id);
     await run.app.execute(settleCommand('special',0,difference,{differenceType:'特殊情况',differenceNote:'Synthetic special note'}),login.credential);
     paymentFacts(await inspect(id),original,login,run.context().dbNow,difference,true);
@@ -125,7 +125,8 @@ export async function testTrustedRounding({t,pool,setup,auth,table,provision,see
     ['approveRounding','unconfigured self excess',['rounding.approve','review.self'],null,true,1001,false],
     ['approveRounding','configured empty self excess',['rounding.approve','review.self'],[],true,1001,false],
     ['approveRounding','self three grants',['rounding.approve','review.self'],['rounding.self.excess'],true,1001,true],
-    ['approveRounding','foreign excess no attribute',['rounding.approve'],null,false,1001,true],
+    ['approveRounding','foreign excess requires owner attribute',['rounding.approve'],null,false,1001,false],
+    ['approveRounding','owner approves foreign excess',['rounding.approve'],['rounding.self.excess'],false,1001,true],
     ['approveRounding','self special 9.99 no attribute',['rounding.approve','review.self'],null,true,999,true],
     ['approveRounding','self special 10.00 empty attributes',['rounding.approve','review.self'],[],true,1000,true],
     ['rejectRounding','self without review.self',['rounding.approve'],['rounding.self.excess'],true,1001,false],

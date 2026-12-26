@@ -24,8 +24,19 @@ const localDate = t => { const d = new Date(t); return `${d.getFullYear()}-${Str
 
 const dayValue = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
 
+export const employeeDisplay = value => {
+  if(!value) return '未记录';
+  const mapped=ctx.formal?.workspace?.employeeNames?.[value];
+  return mapped || (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value))?'员工姓名待核对':String(value));
+};
+export function recorderLabel(record, ownerName, employeeId=record?.employeeId) {
+  if(!record?.recordedBy)return '';
+  const name=employeeDisplay(record.recordedBy);
+  if(ctx.formal && employeeId && ctx.formal.workspace?.employeeIdsByPrincipal?.[record.recordedBy]) return ctx.formal.workspace.employeeIdsByPrincipal[record.recordedBy]===employeeId?'':name;
+  return name===ownerName || name==='员工姓名待核对' ? '' : name;
+}
 const currentUser = () => ctx.formal ? {
-  name: ctx.state.actorEmployee?.displayName || ctx.formal.session.principalId.slice(0, 8),
+  name: ctx.state.actorEmployee?.displayName || '员工姓名待核对',
   title: '正式账号', principalId: ctx.formal.session.principalId,
   roles: [], permissions: ctx.formal.session.permissionIds
 } : effectiveUser(ctx.state);

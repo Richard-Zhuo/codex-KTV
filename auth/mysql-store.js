@@ -52,6 +52,14 @@ export function createMySqlAuthStore({ pool, database, bindRecoveryGuard }) {
           paramsVersion: row.password_params_version, salt: row.salt, derivedKey: row.derived_key } };
     },
 
+    async locateEmployeeAccount(employeeId) {
+      const [[row]]=await connection.execute('SELECT principal_id FROM '+quote+database+quote+'.'+quote+'employees'+quote+' WHERE employee_id=? AND enabled=1',[employeeId]);
+      return row?.principal_id ?? null;
+    },
+    async lockEmployeeAccount(employeeId, principalId) {
+      const [[row]]=await connection.execute('SELECT principal_id,enabled FROM '+quote+database+quote+'.'+quote+'employees'+quote+' WHERE employee_id=? FOR UPDATE',[employeeId]);
+      return row?.enabled===1 && row.principal_id===principalId;
+    },
     async lockAccount(principalId) {
       const [[row]] = await connection.execute(
         'SELECT principal_id, enabled, credential_version, policy_attributes_configured FROM ' + accounts +

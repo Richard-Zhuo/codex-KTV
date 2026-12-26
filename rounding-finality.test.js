@@ -24,6 +24,7 @@ test('K06: 168 due, 160 paid and 8 directly effective rounding leave zero outsta
 
 test('K01 approval: the existing 150 payment stays intact; approved 18 waiver closes and releases in the same transaction',()=>{
   const before=opened(),id=before.orders[0].id,pending=run(before,'settle',{order:id,payments:[{method:'现金',amount:15000}]}),payments=structuredClone(pending.orders[0].payments);
+  pending.user='zhuBoss';
   const approved=run(pending,'approveRounding',{order:id}),order=approved.orders[0];
   assert.equal(order.roundingReview.status,'已批准');assert.equal(outstanding(order),0);assert.deepEqual(order.payments,payments);
   assert.equal(collected(approved),15000);assert.equal(order.status,'已结账');assert.equal(room(approved).status,'待清洁');assert.equal(room(approved).order,null);
@@ -33,6 +34,7 @@ test('K06: approved rounding remains effective when extra charges keep the order
   let state=opened(),id=state.orders[0].id;
   state=run(state,'settle',{order:id,payments:[{method:'现金',amount:15000}]});
   state=run(state,'otherCharge',{order:id,category:'其他',item:'Additional service',amount:5000});
+  state.user='zhuBoss';
   state=run(state,'approveRounding',{order:id});assert.equal(outstanding(state.orders[0]),5000);assert.equal(state.orders[0].status,'营业中');
   const approved=structuredClone(state.orders[0].roundingReview);state=run(state,'pay',{order:id,payments:[{method:'微信',amount:5000}]});
   assert.equal(collected(state),20000);assert.equal(outstanding(state.orders[0]),0);assert.equal(state.orders[0].status,'已结账');
@@ -70,15 +72,10 @@ test('K01 rejection: 150 stays collected, 18 stays outstanding and the room stay
   assert.equal(paid.orders[0].roundingHistory[0].roundingReview.status, '已驳回');
 });
 
-test('K01: a special-case 8-yuan waiver still waits for approval and becomes effective only after the decision', () => {
-  const before = opened(), id = before.orders[0].id;
-  const pending = run(before, 'settle', { order: id, payments: [{ method: '现金', amount: 16000 }],
-    differenceType: '特殊情况', differenceNote: 'Requires review' });
-  assert.equal(outstanding(pending.orders[0]), 800); assert.equal(pending.orders[0].status, '营业中');
-  assert.equal(room(pending).order, id);
-  const approved = run(pending, 'approveRounding', { order: id });
-  assert.equal(outstanding(approved.orders[0]), 0); assert.equal(room(approved).status, '待清洁');
-  assert.equal(collected(approved), 16000);
+test('K01: 8元即使填写说明也直接生效',()=>{
+ const before=opened(),id=before.orders[0].id;
+ const after=run(before,'settle',{order:id,payments:[{method:'现金',amount:16000}],differenceType:'特殊情况',differenceNote:'说明'});
+ assert.equal(after.orders[0].roundingReview,null);assert.equal(outstanding(after.orders[0]),0);assert.equal(room(after).status,'待清洁');assert.equal(collected(after),16000);
 });
 
 test('K06: several collect payments and channels plus one effective waiver reconcile without altering charge or payment amounts', () => {
@@ -99,12 +96,15 @@ test('K06: a later settlement retains prior approved waivers and all real paymen
   let state = opened(); const id = state.orders[0].id;
   state = run(state, 'settle', { order: id, payments: [{ method: '现金', amount: 15000 }] });
   state = run(state, 'otherCharge', { order: id, category: '其他', item: 'Additional service', amount: 5000 });
+  state.user='zhuBoss';
   state = run(state, 'approveRounding', { order: id });
   const earlier = structuredClone(state.orders[0].roundingReview);
+  state.user='administrator';
   state = run(state, 'settle', { order: id, payments: [{ method: '微信', amount: 3000 }] });
   assert.equal(state.orders[0].rounding, 2000); assert.equal(outstanding(state.orders[0]), 2000);
   assert.equal(state.orders[0].roundingHistory.length, 1);
   assert.deepEqual(state.orders[0].roundingHistory[0].roundingReview, earlier);
+  state.user='zhuBoss';
   state = run(state, 'approveRounding', { order: id });
   assert.equal(collected(state), 18000); assert.equal(total(state.orders[0]), 21800);
   assert.equal(outstanding(state.orders[0]), 0); assert.equal(state.orders[0].status, '已结账');

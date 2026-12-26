@@ -161,3 +161,10 @@ test('配品待审投影保留房号、份数和申请人，遵循自审权限',
   const [own]=projectAdminSnapshot(h,context(grants,[],'actor-b')).view.reviewQueue;
   assert.equal(own.canDecide,false);
 });
+
+
+test('超额抹零他人申请也要求老板属性',()=>{
+ const pending=head();pending.state.orders[0].roundingReview.amount=1001;
+ const review=attributes=>projectAdminSnapshot(pending,context(['backend.view','rounding.approve'],attributes,'actor-a')).view.reviewQueue.find(item=>item.type==='rounding');
+ assert.equal(review([]).canApprove,false);assert.equal(review(['rounding.self.excess']).canApprove,true);
+});

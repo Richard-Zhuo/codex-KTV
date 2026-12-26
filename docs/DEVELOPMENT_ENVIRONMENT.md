@@ -1,3 +1,9 @@
+## 2026-12-26 运营优化定向测试
+
+`npm test -- ui/ops-polish.test.js auth/auth.test.js http/auth.test.js http/financial-report.test.js http/admin-query.test.js ledger/command-policy.test.js ledger/trusted-rounding.test.js rounding-limit.test.js rounding-finality.test.js sales.test.js rules.test.js characterization-core.test.js shared/release-allowlist.test.js`
+
+当前沙箱出现 spawn EPERM，尚无通过证据。不要将语法检查代替测试。
+
 ## B5-B2B secure-root migration focused gate (2026-10-24)
 
 Node 24.19.0, Windows PowerShell 5.1 and already installed offline ali-oss 6.23.0.

@@ -81,7 +81,7 @@ test('permission contract: legacy grants plus six explicit financial grants, no 
   // Phase 2 明确不得改变的四个语义点
   assert.deepEqual(byId['review.self'].roles, ['管理员']);
   assert.deepEqual(byId['backend.view'].roles, ['管理员', '老板', '店长', '财务', '采购', '库管']);
-  assert.deepEqual(byId['rounding.approve'].roles, ['店长']);
+  assert.deepEqual(byId['rounding.approve'].roles, ['店长', '老板']);
   assert.deepEqual(byId['expense.approve'].roles, ['老板']);
 });
 
@@ -105,9 +105,9 @@ test('权限矩阵：默认状态下每个身份的权限与岗位角色派生�
 test('权限矩阵抽样：关键权限的默认持有者与需求一致', () => {
   const state = initialState();
   const holds = (id, permission) => hasPermission(effectiveUser(state, id), permission);
-  // rounding.approve 只有店长（xiongBoss/shaoBoss/wife），老板不持有
+  // 店长可审核/驳回，老板也必须持有基础审核权限；超额批准另有门禁
   for (const id of ['xiongBoss', 'shaoBoss', 'wife']) assert.ok(holds(id, 'rounding.approve'), `${id} rounding.approve`);
-  assert.ok(!holds('zhuBoss', 'rounding.approve'));
+  assert.ok(holds('zhuBoss', 'rounding.approve'));
   // review.self 默认只有管理员
   for (const id of ACTIVE_USER_IDS) assert.equal(holds(id, 'review.self'), id === 'administrator', `${id} review.self`);
   // backend.view 不授予业务审核：zhuYi/meiJiao 无后台入口
@@ -190,7 +190,7 @@ test('permissionsForRoles：岗位到权限的派生与空输入', () => {
   assert.deepEqual(permissionsForRoles(['不存在']), []);
   const bossPerms = permissionsForRoles(['老板']);
   assert.ok(bossPerms.includes('expense.approve'));
-  assert.ok(!bossPerms.includes('rounding.approve'));
+  assert.ok(bossPerms.includes('rounding.approve'));
   assert.ok(permissionsForRoles(['收银员']).includes('retail.sale'));
 });
 

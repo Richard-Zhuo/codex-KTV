@@ -43,7 +43,7 @@ export const PERMISSION_DEFINITIONS = [
   { id: 'credit.repay', label: '登记挂账回款', group: '收款与挂账', roles: ['收银员', '财务', '老板'] },
   { id: 'credit.repay.approve', label: '审核挂账回款', group: '营业审核', roles: ['财务', '店长', '老板'] },
   { id: 'gift.approve', label: '审批赠酒水小吃', group: '营业审核', roles: ['店长', '老板'] },
-  { id: 'rounding.approve', label: '审核特殊差额', group: '营业审核', roles: ['店长'] },
+  { id: 'rounding.approve', label: '审核特殊差额', group: '营业审核', roles: ['店长', '老板'] },
   { id: 'inventory.opening', label: '库存期初建账', group: '库存与交班', roles: ['店长', '老板', '采购'] },
   { id: 'inventory.adjust', label: '库存盘点与调整', group: '库存与交班', roles: ['店长', '老板', '库管', '采购'] },
   { id: 'inventory.approve', label: '审核库存盘点', group: '营业审核', roles: ['店长', '老板', '采购'] },
@@ -98,6 +98,8 @@ export function effectiveUser(state, userId = state?.user) {
 }
 export function hasPermission(user, permission) { return Boolean(user?.roles?.includes('管理员') || (user?.permissions || permissionsForRoles(user?.roles || [])).includes(permission)); }
 export function hasRole(user, roles) { return Boolean(user?.roles?.includes('管理员') || user?.roles?.some(role => roles.includes(role))); }
+// 仅演示身份；正式审批必须使用事务内可信权限和老板专属属性。
+export function isDemoRoundingOwner(state) { return ['zhuBoss', 'boss'].includes(state?.user); }
 
 // Browser-safe context guard shared with the Node auth boundary. Registration is
 // internal server code after session revalidation, never a request JSON field.

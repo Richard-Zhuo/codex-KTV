@@ -1,3 +1,7 @@
+## 运营界面候选
+
+正式报表：`ui/pages/reports.js`、`ui/api-client.js`、`http/query.js`。密码重置：`http/api.js`、`auth/service.js`、`auth/mysql-store.js`。定向用例：`ui/ops-polish.test.js`、`auth/auth.test.js`。
+
 ## 手机端房态和凭证
 
 - 员工默认选择由 `ui/context.js` 的 `employeeOptions` 生成。参见 `ui/sale-attribution.test.js`、`ui/retail-entry.test.js`。

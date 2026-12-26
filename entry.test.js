@@ -36,7 +36,8 @@ test('formal employee and admin pages use separate HTTP module entries', () => {
 
 test('营业待办留在员工系统，系统后台不承载日常营业页面', () => {
   assert.match(sources, /const adminPages = \['manage'\]/);
-  assert.match(sources, /\['tasks','✓','待办'\]/);
+  assert.doesNotMatch(moduleOf('shell.js'), /\['tasks','✓','待办'\]|\['tasks','待办'\]/);
+  assert.match(moduleOf('mine.js'), /待办 \/ 审核中心 · \$\{taskPendingCount\(\)\} 项`,'goReviewTasks'/);
   assert.match(sources, /(?:ctx\.)?page==='tasks'\?taskCenterPage\(\)/);
   assert.match(sources, /canManage \? \[\['manage','▧','系统'\]\] : \[\]/);
 
@@ -71,7 +72,7 @@ test('Phase 7 前测：路由分发与入口守卫冻结', () => {
   assert.match(sources, /当前身份不能进入系统后台/);
   assert.match(sources, /<a class="entry-link primary" href="\/">返回员工系统<\/a>/);
   // 员工端主导航按权限显示（零售、报表），admin 只有系统
-  assert.match(sources, /\.\.\.\(allowedPermission\('retail\.sale'\)\?\[\['retail','▣','零售'\]\]:\[\]\),\['deposits','▤','存取酒'\],\['tasks','✓','待办'\],\.\.\.\(allowedPermission\('report\.view'\)\?\[\['report','▤','报表'\]\]:\[\]\),\['mine','○','我的'\]\]/);
+  assert.match(sources, /\.\.\.\(allowedPermission\('retail\.sale'\)\?\[\['retail','▣','零售'\]\]:\[\]\),\['deposits','▤','存取酒'\],\.\.\.\(allowedPermission\('report\.view'\)\?\[\['report','▤','报表'\]\]:\[\]\),\['mine','○','我的'\]\]/);
   // 顶栏连接条与离线提示
   assert.match(sources, /\$\{(?:ctx\.)?APP_ENTRY==='admin'\?'系统管理演示':'本机练习'\}/);
   assert.match(sources, /' · 当前设备离线'/);
@@ -89,7 +90,7 @@ test('Phase 7 前测：点击事件动作清单完整冻结', () => {
   const clickBody = sources.slice(clickStart, submitStart);
   const actions = new Set();
   for (const m of clickBody.matchAll(/a==='([a-zA-Z]+)'/g)) actions.add(m[1]);
-  const expected = ['close','dialogBack','retryRecovery','toggleTheme','autoTheme','nav','home','goReviewTasks','expenses','procurement','incidents','backMine','addExpense','addProcurement','addIncident','approveExpense','rejectExpense','reviewRoomIssue','rejectRoomIssueDialog','filter','room','markRoomIssueMenu','requestRoomRecovery','open','openDirty','reserve','reserveFuture','cancelReservation','order','sale','startRetail','staffBooking','staffSale','otherCharge','gift','exchange','serveExtra','collect','checkout','credit','clearSignature','step','addInitialMix','removeInitialMix','addSaleItem','removeSaleItem','addCatalogSaleOption','removeCatalogSaleOption','addPayment','removePayment','addDepositItem','removeDepositItem','identity','clock','deposit','withdraw','editPermissions','editCatalogProduct','createCatalogProduct','editCatalogPackage','resolveIncident','reviewIncidentResolution','rejectIncidentResolutionDialog','approveGift','rejectGift','reviewRounding','rejectRoundingDialog','review','reject','repay','reviewRepayment','rejectRepaymentDialog','inventory','stock','consumableStock','reviewInventory','rejectInventoryDialog','handover','guide','reset'];
+  const expected = ['close','dialogBack','retryRecovery','toggleTheme','autoTheme','resetEmployeePassword','nav','home','goReviewTasks','expenses','procurement','incidents','backMine','addExpense','addProcurement','addIncident','approveExpense','rejectExpense','reviewRoomIssue','rejectRoomIssueDialog','filter','room','markRoomIssueMenu','requestRoomRecovery','open','openDirty','reserve','reserveFuture','cancelReservation','order','sale','startRetail','staffBooking','staffSale','otherCharge','gift','exchange','serveExtra','collect','checkout','credit','clearSignature','step','addInitialMix','removeInitialMix','addSaleItem','removeSaleItem','addCatalogSaleOption','removeCatalogSaleOption','addPayment','removePayment','addDepositItem','removeDepositItem','identity','clock','deposit','withdraw','editPermissions','editCatalogProduct','createCatalogProduct','editCatalogPackage','resolveIncident','reviewIncidentResolution','rejectIncidentResolutionDialog','approveGift','rejectGift','reviewRounding','rejectRoundingDialog','review','reject','repay','reviewRepayment','rejectRepaymentDialog','inventory','stock','consumableStock','reviewInventory','rejectInventoryDialog','handover','guide','reset'];
   assert.deepEqual([...actions].sort(), [...expected].sort(), '点击动作集合必须逐项一致');
 });
 
