@@ -108,8 +108,8 @@ test('Phase 7 前测：提交事件数据整形与防重入冻结', () => {
   const submitBody = sources.slice(submitStart, windowStart);
   // 防重入：busy 守卫 + 提交按钮禁用 + finally 恢复
   assert.match(submitBody, /if\(!f\.dataset\.form\|\|(?:ctx\.)?busy\)return;/);
-  assert.match(submitBody, /(?:ctx\.)?busy=true;const submit=f\.querySelector\('\[type=submit\]'\);if\(submit\)submit\.disabled=true;/);
-  assert.match(submitBody, /finally\{(?:ctx\.)?busy=false;if\(submit\)submit\.disabled=false;if\(photo\)photo\.disabled=false;\}/);
+  assert.match(submitBody, /(?:ctx\.)?busy=true;if\(FORMAL\)updateConnectionStatus\(\);const submit=f\.querySelector\('\[type=submit\]'\);if\(submit\)submit\.disabled=true;/);
+  assert.match(submitBody, /finally\{(?:ctx\.)?busy=false;if\(FORMAL\)updateConnectionStatus\(\);if\(submit\)submit\.disabled=false;if\(photo\)photo\.disabled=false;\}/);
   assert.match(submitBody, /if\(message && f\.isConnected\)message\.textContent=error\.message/);
   // 搜索表单分支
   assert.match(submitBody, /if\(f\.id==='search'\)\{(?:ctx\.)?searchTerm=String\(new FormData\(f\)\.get\('query'\)\|\|''\)\.trim\(\);render\(\);return;\}/);
@@ -236,7 +236,7 @@ test('Phase 7 前测：DEMO 练习工具与对话框骨架冻结', () => {
   // persist / commit 边界
   assert.match(sources, /if \(ctx\.formalEnabled\) throw new TypeError\('Server snapshot is read-only'\)/);
   assert.match(sources, /ctx\.persistence\.save\(next\)/);
-  assert.match(sources, /await ctx\.formal\.flow\.submit\(action, data\)/);
+  assert.match(sources, /const pending = ctx\.formal\.flow\.submit\(action, data\);\s*updateConnectionStatus\(\);\s*const outcome = await pending;/);
   assert.match(sources, /const next = transact\(ctx\.state, action, data, key\)/);
   // 启动装配：持久化唯一入口
   assert.match(sources, /const persistence = FORMAL \? null : createDemoPersistence\(\{ storage: localStorage \}\)/);

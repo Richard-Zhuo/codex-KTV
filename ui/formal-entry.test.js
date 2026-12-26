@@ -12,7 +12,7 @@ test('formal employee entry renders server snapshot without reading demo busines
     navigator: Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   };
   let testCtx;
-  const listeners = {};
+  const listeners = {}, documentListeners = {};
   const app = { innerHTML: '', addEventListener(type, listener) { listeners[type] = listener; } };
   const modal = { open: false, close() { this.open = false; },
     showModal() { this.open = true; } };
@@ -31,7 +31,7 @@ test('formal employee entry renders server snapshot without reading demo busines
     });
     globalThis.document = {
       body: { dataset: { appEntry: 'staff' } },
-      addEventListener() {},
+      addEventListener(type,listener) { documentListeners[type]=listener; },
       querySelector(selector) {
         return ({ '#app': app, '#modal': modal, '#toast': toast })[selector] ?? null;
       }
@@ -58,7 +58,11 @@ test('formal employee entry renders server snapshot without reading demo busines
     let snapshotRevision = 7;
     let sessionPermissions = ['room.clean'];
     const commandRequests = [];
+    let failInitial;
+    const initialRead = new Promise((_,reject)=>{failInitial=reject;});
+    let firstRead=true;
     globalThis.fetch = async (path, options) => {
+      if(path==='/api/v1/auth/session' && firstRead){firstRead=false;return initialRead;}
       if (path === '/api/v1/auth/session') return reply(200, {
         session: { principalId: 'server-principal',
           permissionIds: sessionPermissions },
@@ -86,6 +90,13 @@ test('formal employee entry renders server snapshot without reading demo busines
       throw Error('unexpected URL ' + path);
     };
     await import('./staff-app.js');
+    assert.match(app.innerHTML,/data-connection-state="busy"/);
+    assert.doesNotMatch(app.innerHTML,/V01|重新连接|正在读取门店状态/);
+    failInitial(Error('offline'));
+    for(let i=0;i<30&&!app.innerHTML.includes('重新连接');i++)await new Promise(r=>setTimeout(r,5));
+    assert.match(app.innerHTML,/data-connection-state="offline"/);
+    assert.match(app.innerHTML,/重新连接/);
+    await listeners.click({target:{closest:()=>({dataset:{action:'formalRefresh'}})},preventDefault(){}});
     for (let attempt = 0; attempt < 30 &&
          !app.innerHTML.includes(' · 版本 7'); attempt++) {
       await new Promise(resolve => setTimeout(resolve, 5));
@@ -97,8 +108,8 @@ test('formal employee entry renders server snapshot without reading demo busines
     assert.match(app.innerHTML, /V01/);
     assert.match(app.innerHTML, /上一笔操作结果待确认/);
     assert.match(app.innerHTML, /确认上一笔结果/);
-    assert.doesNotMatch(app.innerHTML, /class="brand-online"/);
-    assert.match(app.innerHTML, /class="connection connection-warning" role="alert"/);
+    assert.match(app.innerHTML, /data-connection-state="busy"/);
+    assert.doesNotMatch(app.innerHTML, /正在确认服务器状态 · 暂停写入|connection-warning/);
     assert.ok(sessionStorage.getItem(PENDING_COMMAND_KEY));
     assert.doesNotMatch(app.innerHTML,
       /切换演示身份|调整练习时间|恢复演示数据|点这里开房/);
@@ -108,8 +119,13 @@ test('formal employee entry renders server snapshot without reading demo busines
     const retry = { dataset: { action: 'formalRetryUnknown' }, disabled: false };
     const clickRetry = () => listeners.click({ target: { closest: () => retry },
       preventDefault() {} });
+    await documentListeners.click({target:{closest:()=>({dataset:{action:'clean',id:'V01'}})},preventDefault(){}});
+    await documentListeners.submit({target:{dataset:{form:'clean'}},preventDefault(){}});
+    assert.equal(commandCalls,0);
+    assert.doesNotMatch(toast.textContent,/当前没有可确认的服务器状态/);
     await clickRetry();
     assert.equal(commandCalls, 1);
+    assert.match(app.innerHTML,/data-connection-state="offline"/);
     assert.ok(sessionStorage.getItem(PENDING_COMMAND_KEY));
     assert.equal(ctx.formal.lastError?.reason, 'network');
     assert.match(app.innerHTML, /上一笔操作结果待确认/);
@@ -120,15 +136,24 @@ test('formal employee entry renders server snapshot without reading demo busines
     assert.equal(sessionStorage.getItem(PENDING_COMMAND_KEY), null);
     assert.doesNotMatch(app.innerHTML, /上一笔操作结果待确认|暂时无法确认操作结果|服务器已接收操作，但最新状态尚未读取/);
     assert.match(app.innerHTML, / · 版本 8/);
-    assert.match(app.innerHTML, /金碧辉煌<span class="brand-online"><span class="brand-online-dot" aria-hidden="true"><\/span>在线<\/span>/);
+    assert.match(app.innerHTML, /金碧辉煌<span class="brand-online" data-connection-state="online"[^>]*><span class="brand-online-dot" aria-hidden="true"><\/span><span data-connection-label>在线<\/span>/);
     assert.doesNotMatch(app.innerHTML, /class="connection(?: |")|已连接正式营业状态/);
+    ctx.busy=true;render();
+    assert.match(app.innerHTML,/data-connection-state="busy"/);
+    await documentListeners.click({target:{closest:()=>({dataset:{action:'clean',id:'V01'}})},preventDefault(){}});
+    await documentListeners.submit({target:{dataset:{form:'clean'}},preventDefault(){}});
+    assert.equal(commandCalls,2);
+    ctx.busy=false;
     navigator.onLine = false;
     render();
-    assert.doesNotMatch(app.innerHTML, /class="brand-online"/);
-    assert.match(app.innerHTML, /class="connection connection-warning" role="alert">连接中断 · 历史快照只读/);
+    assert.match(app.innerHTML, /data-connection-state="offline"/);
+    assert.doesNotMatch(app.innerHTML,/connection-warning/);
+    await documentListeners.click({target:{closest:()=>({dataset:{action:"clean",id:"V01"}})},preventDefault(){}});
+    await documentListeners.submit({target:{dataset:{form:"clean"}},preventDefault(){}});
+    assert.equal(commandCalls,2);
     navigator.onLine = true;
     render();
-    assert.match(app.innerHTML, /class="brand-online"/);
+    assert.match(app.innerHTML, /data-connection-state="online"/);
     // The same principal is granted and then loses backend.view by the server.
     // The employee route is not switched to an in-page admin view.
     sessionPermissions = ['room.clean', 'backend.view'];

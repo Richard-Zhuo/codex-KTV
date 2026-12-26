@@ -16,7 +16,7 @@ import { cents, money } from './shared/money.js';
 import { saleOptions } from './catalog.js';
 import { createDemoPersistence, DEMO_STATE_KEY } from './persistence.js';
 import { ctx, product, esc, btn, date, localDate, options, contactText, allowedPermission, canReviewSubmission, permissionSummary, initialMixChoices, pendingRoomIssueReview, syncAppearanceControls } from './ui/context.js';
-import { backDialog, closeDialogs, renderDialog, render, persist, toast, openDialog, commit } from './ui/shell.js';
+import { backDialog, closeDialogs, renderDialog, render, persist, toast, openDialog, commit, updateConnectionStatus } from './ui/shell.js';
 import { roomIssueEvidenceFields, roomIssueEvidenceMarkup, initialMixRow, saleItemRow, catalogSaleOptionRow, paymentRow, depositItemRow, stepper } from './ui/forms.js';
 import { showRoom, openRoom, openBookingDialog } from './ui/dialogs/rooms.js';
 import { activateRoomCardOnKey } from './ui/pages/rooms.js';
@@ -80,11 +80,11 @@ document.addEventListener('click',async e=>{
   if (FORMAL && ['identity', 'clock', 'reset', 'setPermissions', 'editPermissions',
     'retryRecovery', 'guide'].includes(a)) return;
   if (FORMAL && (!ctx.formal?.state.isWritable() ||
-      ctx.formal.flow.getStatus().phase !== 'idle' || ctx.formal.renderFailed) &&
+      ctx.formal.flow.getStatus().phase !== 'idle' || ctx.formal.renderFailed || ctx.busy || navigator.onLine===false) &&
       !['nav','home','goReviewTasks','expenses','procurement','incidents',
         'backMine','filter','room','order','close','dialogBack','toggleTheme','autoTheme']
         .includes(a)) {
-    toast('当前没有可确认的服务器状态，已暂停业务操作。');
+    updateConnectionStatus(true);
     return;
   }
   try {
@@ -264,12 +264,11 @@ document.addEventListener('submit',async e=>{
   if(!f.dataset.form||ctx.busy)return;
   if(photoPending(f))return;
   if(FORMAL && (!ctx.formal?.state.isWritable() ||
-      ctx.formal.flow.getStatus().phase !== 'idle' || ctx.formal.renderFailed)) {
-    const message=f.querySelector('.form-error');
-    if(message) message.textContent='服务器状态尚未确认，已暂停业务写入。';
+      ctx.formal.flow.getStatus().phase !== 'idle' || ctx.formal.renderFailed || ctx.busy || navigator.onLine===false)) {
+    updateConnectionStatus(true);
     return;
   }
-  ctx.busy=true;const submit=f.querySelector('[type=submit]');if(submit)submit.disabled=true;
+  ctx.busy=true;if(FORMAL)updateConnectionStatus();const submit=f.querySelector('[type=submit]');if(submit)submit.disabled=true;
   const photo=f.querySelector('#room-issue-photo, #expense-proof');
   if(photo)photo.disabled=true;
   try{
@@ -337,7 +336,7 @@ document.addEventListener('submit',async e=>{
       await commit(a,d,f.dataset.key);
     }
   }catch(error){const message=f.querySelector('.form-error');if(message && f.isConnected)message.textContent=error.message;}
-  finally{ctx.busy=false;if(submit)submit.disabled=false;if(photo)photo.disabled=false;}
+  finally{ctx.busy=false;if(FORMAL)updateConnectionStatus();if(submit)submit.disabled=false;if(photo)photo.disabled=false;}
 });
 window.addEventListener('online',()=>{if(!FORMAL || ctx.formal)render();});window.addEventListener('offline',()=>{if(!FORMAL || ctx.formal)render();});
 window.addEventListener('storage',e=>{if(!FORMAL && e.key===DEMO_STATE_KEY){try{ctx.state=ctx.persistence.loadExternal(e.newValue);ctx.storageProblem=ctx.persistence.recoveryRecord()?.problem||'';ctx.modal.close();render();if(!ctx.persistence.isWriteBlocked())toast('另一标签页更新了演示，请重新操作');}catch{toast('当前记录已停写，请先核对原文');}}});

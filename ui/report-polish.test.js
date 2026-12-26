@@ -44,7 +44,13 @@ test('结账明细北京时间、库存四区及账号菜单',async()=>{
  const order={base:10000,time:'2026-12-26T12:00:00Z',payments:[],sales:[{id:1,product:'bw',productNameSnapshot:'百威',count:1,spec:'single',amount:1000,time:'2026-12-26T13:01:00Z'}]};
  const html=checkoutChargeMarkup(order);assert.match(html,/20:00 · 开房费用/);assert.match(html,/21:01 · 增购 · 百威/);assert.doesNotMatch(html,/上一笔/);
  const before={...ctx};try{ctx.state=initialState();ctx.formal={session:{permissionIds:['inventory.adjust']},workspace:{sections:{stock:true}}};ctx.formalEnabled=true;
- const page=inventoryPage();assert.match(page,/<h3>告急库存<\/h3>[\s\S]*<h3>待审核盘点<\/h3>[\s\S]*<h3>商品库存<\/h3>[\s\S]*<h3>其他库存<\/h3>/);assert.match(page,/data-stock-filter="goods"/);assert.match(page,/data-stock-filter="others"/);assert.doesNotMatch(page.split('data-stock-list="goods"')[1].split('</section>')[0],/纸巾|吸管/);assert.doesNotMatch(page,/新增库存商品先显示未建账/);
+ const page=inventoryPage();assert.match(page,/<h3>告急库存<\/h3>[\s\S]*<h3>待审核盘点<\/h3>[\s\S]*<summary>商品库存<\/summary>[\s\S]*<summary>其他库存<\/summary>/);assert.match(page,/data-stock-filter="goods"/);assert.match(page,/data-stock-filter="others"/);assert.doesNotMatch(page.split('data-stock-list="goods"')[1].split('</section>')[0],/纸巾|吸管/);assert.doesNotMatch(page,/新增库存商品先显示未建账|最近库存流水/);
+ assert.match(page,/<details class="inventory-fold" open><summary>商品库存/);assert.match(page,/<details class="inventory-fold" open><summary>其他库存/);
+ ctx.state.inventoryMovements=[{productName:'百威',delta:-12,unit:'支',source:'增购',operatorName:'员工甲',time:'2026-12-26T13:18:00Z',counted:true}];
+ assert.match(inventoryPage(),/<details class="inventory-fold"><summary>最近库存流水<\/summary>[\s\S]*百威 -12 支[\s\S]*员工甲[\s\S]*21:18/);
+ ctx.state.inventoryMovements=[];assert.match(inventoryPage(),/暂无流水/);
+ ctx.formal.session.permissionIds=['inventory.approve'];assert.match(inventoryPage(),/最近库存流水/);assert.doesNotMatch(inventoryPage(),/data-action="stock"/);
+ ctx.formal.session.permissionIds=['order.sale'];assert.doesNotMatch(inventoryPage(),/最近库存流水/);
  }finally{Object.assign(ctx,before);}
  const shell=readFileSync(new URL('./shell.js',import.meta.url),'utf8');assert.match(shell,/account-menu[\s\S]*formalLogout">切换账号[\s\S]*changeOwnPassword">修改密码/);assert.match(shell,/brand-mark">金/);assert.match(shell,/brand-online-dot/);
 });
@@ -133,4 +139,13 @@ test('收钱单选按服务器顺序、锁定全额，提交真实单笔费用�
  s=transact(s,'collect',openPayload,'10a-collect-open');
  assert.equal(s.orders[0].payments.at(-1).chargeId,'open');assert.equal(s.orders[0].payments.at(-1).amount,open.remaining);
  assert.equal(collectFields(s.orders[0],s.catalog),'');assert.equal(s.orders[0].status,'营业中');
+});
+
+test('店标共用日夜配色，状态灯颜色区分忙与离线',()=>{
+ const css=readFileSync(new URL('../style.css',import.meta.url),'utf8');
+ assert.match(css,/\.brand-mark\{background:var\(--green\);color:#e7cc97/);
+ assert.match(css,/\[data-theme="dark"\] \.brand-mark\{background:linear-gradient[^}]*color:#211a0b/);
+ assert.doesNotMatch(css,/\.formal-brand \.brand-mark\{[^}]*background:/);
+ assert.match(css,/data-connection-state="busy"[^}]*color:#a36523/);
+ assert.match(css,/data-connection-state="offline"[^}]*color:#b33535/);
 });

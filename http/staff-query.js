@@ -145,6 +145,23 @@ function stock(value) {
     [id, pick(item, ['count', 'opened', 'unit', 'threshold'])]));
 }
 
+const stockMovementGrants=['inventory.opening','inventory.adjust','inventory.approve'];
+function stockMovements(state, employees) {
+  const catalog=mergeCatalog(state.catalog);
+  const names=new Map(employees.map(e=>[e.principalId,e.displayName]));
+  const knownNames=new Set(employees.map(e=>e.displayName));
+  const safeText=value=>typeof value==='string'?value.replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi,'[编号已隐藏]'):'';
+  return (state.ledger??[]).slice(-50).reverse().map(item=>{
+    const product=catalog.products.find(p=>p.id===(item.productId??item.product));
+    const actor=item.reviewedByPrincipalId??item.actualActorPrincipalId??item.submittedByPrincipalId??item.person;
+    return {time:typeof item.time==='string'&&Number.isFinite(Date.parse(item.time))?item.time:null,productName:safeText(item.productNameSnapshot??product?.name)||'历史商品',
+      unit:safeText(item.baseUnitSnapshot??item.unit??product?.baseUnit)||'份',
+      delta:Number.isSafeInteger(item.baseQuantityDelta??item.delta)?(item.baseQuantityDelta??item.delta):null,
+      source:safeText(item.source),reason:safeText(item.reason),counted:item.counted===true,
+      operatorName:safeText(names.get(actor)??(knownNames.has(actor)?actor:null))||'员工姓名待核对'};
+  });
+}
+
 
 // One filtered view of the existing financialRequests, not a second approval system.
 const financialGrants = ['payment.reverse', 'payment.refund', 'cash.out', 'order.cancel', 'financial.approve'];
@@ -291,6 +308,7 @@ export function projectEmployeeWorkspace(state, context, {
   if (sections.stock) {
     workspace.inventory = stock(state.inventory);
     workspace.consumables = stock(state.consumables);
+    if(any(grants,stockMovementGrants)) workspace.inventoryMovements=stockMovements(state,employees);
   }
   if (sections.reservations) workspace.reservations = rows(state.reservations,
     item => pick(item, ['id', 'room', 'at', 'session', 'sessionLabel', 'source',

@@ -6,7 +6,7 @@ import { createEmployeeCommandFlow } from './command-flow.js';
 import { createPendingCommandJournal } from './pending-command-journal.js';
 import { stateFromServerSnapshot } from './formal-workspace.js';
 import { ctx, esc } from './context.js';
-import { render as renderWorkspace } from './shell.js';
+import { render as renderWorkspace, connectionStatusMarkup, connectionState, updateConnectionStatus } from './shell.js';
 
 ctx.formalEnabled = true;
 const app = document.querySelector('#app');
@@ -34,8 +34,8 @@ function errorNotice(error) {
   return error ? `<p class="notice" role="alert">${esc(errorText(error))}${error.requestId
     ? `<br><small>查询编号：${esc(error.requestId)}</small>` : ''}</p>` : '';
 }
-function header(session) {
-  return `<header class="topbar"><a class="brand" href="/" data-action="home"><span class="brand-mark">金</span><span>金碧辉煌<small>KTV · 门店运营</small></span></a>${session
+function header(session, status) {
+  return `<header class="topbar"><a class="brand" href="/" data-action="home"><span class="brand-mark">金</span><span><span class="brand-name-row">金碧辉煌${status?connectionStatusMarkup(status):''}</span><small>KTV · 门店运营</small></span></a>${session
     ? '<div class="header-actions"><button class="secondary" data-action="formalLogout">退出登录</button></div>'
     : ''}</header>`;
 }
@@ -43,11 +43,11 @@ function loginPage(error) {
   return `${header(null)}<main><section class="panel staff-auth"><h1>员工登录</h1><p class="muted">使用门店正式账号及密码</p>${errorNotice(error)}<form id="staff-login"><label>账号<input name="loginIdentifier" autocomplete="username" required maxlength="191"></label><label>密码<input name="password" type="password" autocomplete="current-password" required></label><button class="primary full" type="submit">登录并读取门店状态</button></form><button type="button" class="secondary full forgot-password" data-action="forgotPassword" aria-controls="forgot-password-hint" aria-expanded="false">忘记密码</button><p id="forgot-password-hint" class="notice forgot-password-hint" role="status" hidden>忘记密码请联系管理员重置</p></section></main>`;
 }
 function statusPage(model, title, detail) {
-  return `${header(model.session)}<main><section class="panel staff-auth"><h1>${title}</h1><p class="muted">${detail}</p>${errorNotice(model.error)}<button class="secondary full" data-action="formalRefresh">重新连接</button></section></main>`;
+  return `${header(model.session,connectionState(model))}<main><section class="panel staff-auth"><h1>${title}</h1><p class="muted">${detail}</p>${errorNotice(model.error)}<button class="secondary full" data-action="formalRefresh">重新连接</button></section></main>`;
 }
 
 async function display(model) {
-  if(progressPolling && model.phase==='loading')return;
+  if(progressPolling && model.phase==='loading'){updateConnectionStatus();return;}
   if (model.session && model.snapshot &&
       (model.phase === 'ready' || model.phase === 'loading' ||
        model.phase === 'unavailable')) {
@@ -96,6 +96,7 @@ async function display(model) {
     try {
       const key=progressReadKey(model);
       if(!progressPolling || key!==lastRenderKey)renderWorkspace();
+      else updateConnectionStatus();
       lastRenderKey=key;refreshOpeningProgress();
     }
     catch {
@@ -113,7 +114,7 @@ async function display(model) {
     ctx.state = null;
     app.innerHTML = loginPage(model.error);
   } else if (model.phase === 'loading') {
-    app.innerHTML = statusPage(model, '正在读取门店状态', '请稍候。');
+    app.innerHTML = `${header(model.session,connectionState(model))}<main aria-busy="true"></main>`;
   } else {
     app.innerHTML = statusPage(model, '暂时无法连接', '无法读取正式营业状态。');
   }
@@ -154,7 +155,10 @@ app.addEventListener('click', async event => {
       ctx.formal && (ctx.formal.lastError = null);
       await state.reconnect();
     } else if (action === 'formalRetryUnknown') {
-      const outcome = await flow.retryUnknown();
+      if(navigator.onLine===false){target.disabled=false;updateConnectionStatus(true);return;}
+      const pending=flow.retryUnknown();
+      updateConnectionStatus();
+      const outcome = await pending;
       if (ctx.formal) {
         ctx.formal.lastError = outcome.error ?? null;
         renderWorkspace();

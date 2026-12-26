@@ -35,22 +35,23 @@ function dialogFixture() {
   const listeners = {}, total = {}, summary = {}, line = {};
   const category = { value: ctx.state.catalog.products.find(p => p.id === 'water').category };
   const product = { value: 'water' }, spec = { value: 'single' }, count = { value: '2' };
-  const payment = { value: '0' };
+  const payment = { value: '0' }, payments=[payment];
   const row = { querySelector: selector => ({
     '[name="saleCategory"]': category, '[name="saleProduct"]': product,
     '[name="saleSpec"]': spec, '[name="saleCount"]': count,
     '.sale-line-total': line
   })[selector] };
+  const rows=[row];
   const form = { dataset: { form: 'retailSale' }, elements: { paymentAmount: payment },
-    querySelectorAll: selector => selector === '.sale-item' ? [row] :
-      selector === '[name="paymentAmount"]' ? [payment] : [],
+    querySelectorAll: selector => selector === '.sale-item' ? rows :
+      selector === '[name="paymentAmount"]' ? payments : [],
     addEventListener(type, listener) { (listeners[type] ??= []).push(listener); } };
   const modal = { open: false, innerHTML: '', showModal() { this.open = true; },
     close() { this.open = false; }, querySelector: selector => selector === 'form' ? form : null };
   ctx.modal = modal;
   globalThis.document = { querySelector: selector => ({ '#sale-total': total, '#pay-sum': summary })[selector] ?? null };
-  return { modal, count, payment, total, summary, line,
-    input() { for (const listener of listeners.input ?? []) listener(); } };
+  return { modal, count, payment, payments, rows, form, total, summary, line,
+    input(target) { for (const listener of listeners.input ?? []) listener({target}); } };
 }
 
 test('room overview offers a direct retail action only with the existing formal grants', () => withContext(() => {
@@ -90,9 +91,15 @@ test('formal retail uses explicit server employee IDs, no room, and existing liv
   assert.match(f.summary.textContent, /金额一致/);
   f.count.value = '3'; f.input();
   assert.equal(f.total.textContent, '本次商品合计 ¥6');
-  assert.equal(f.summary.textContent, '已填写 ¥4 · 还差 ¥2');
-  f.payment.value = '6.00'; f.input();
-  assert.match(f.summary.textContent, /金额一致/);
+  assert.equal(f.payment.value,'6.00');
+  assert.match(f.summary.textContent,/金额一致/);
+  f.rows.push(f.rows[0]);f.form._updateSale();assert.equal(f.payment.value,'12.00');
+  f.rows.pop();f.form._updateSale();assert.equal(f.payment.value,'6.00');
+  f.payment.value='5.00'; f.input(f.payment);
+  f.count.value='4'; f.input(f.count);
+  assert.equal(f.total.textContent,'本次商品合计 ¥8');
+  assert.equal(f.payment.value,'5.00');
+  assert.equal(f.summary.textContent,'已填写 ¥5 · 还差 ¥3');
   assert.deepEqual(ctx.state, before);
 }));
 
@@ -168,4 +175,14 @@ test('06:08 零售账单保留新建及成交信息，不提供逐笔资金操�
  const html=retailPage();assert.match(html,/本营业日零售账单/);assert.match(html,/百威/);assert.match(html,/新建零售/);
  assert.doesNotMatch(html,/查看账单|查看订单|退款|撤销订单|data-id="internal"/);
  const f=dialogFixture();retailDialog();assert.equal(f.modal.open,true);assert.equal(ctx.salePricePlanId,'night-existing-v1');
+}));
+
+test('拆分付款后商品合计变化不覆盖任一笔付款',()=>withContext(()=>{
+ setup();const f=dialogFixture();retailDialog();
+ f.payments.push({value:'1.00'});f.input();
+ f.count.value='4';f.input(f.count);
+ assert.equal(f.total.textContent,'本次商品合计 ¥8');
+ assert.deepEqual(f.payments.map(p=>p.value),['4.00','1.00']);
+ f.payments.pop();f.input();f.count.value='5';f.input(f.count);
+ assert.equal(f.payment.value,'4.00');
 }));

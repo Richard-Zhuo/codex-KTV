@@ -35,6 +35,7 @@ function bindPaymentSummary(amount, allowRounding=false) {
   const note=form.elements.differenceNote;
   const update=()=> { try { const expected=typeof amount==='function'?amount():amount, entered=[...form.querySelectorAll('[name="paymentAmount"]')].reduce((sum,input)=>sum+cents(input.value||'0'),0), differenceLabel=expected-entered>1000?'抹零待服务器确认':'免零'; if(note)note.required=expected-entered>1000; output.textContent=`已填写 ${money(entered)} · ${entered===expected?'金额一致':entered<expected&&allowRounding?`${differenceLabel} ${money(expected-entered)}`:entered<expected?`还差 ${money(expected-entered)}`:`多填 ${money(entered-expected)}`}`; } catch { output.textContent='请填写有效金额'; } };
   form.addEventListener('input',update);form.addEventListener('change',update);update();
+  return update;
 }
 
 function bookingFields(includeEmployee = false) { const hour=new Date(ctx.state.clock).getHours(), day=hour>=20?'1':'0', session=hour<14?'afternoon':'night'; return `${includeEmployee && ctx.formal ? '<label>归属员工<select name="creditedEmployeeId" required>' + employeeOptions() + '</select></label>' : ''}<div class="field-pair"><label>哪一天<select name="dayChoice">${options([['0','今天'],['1','明天'],['2','后天'],['custom','第几天后']],day)}</select></label><label id="custom-day-field" hidden>第几天后<input type="number" name="customDays" inputmode="numeric" min="3" max="30" value="3"></label></div><label>预订时段<select name="session">${options([['afternoon','下午场（14:00—18:00）'],['night','夜间场（20:00—次日02:00）']],session)}</select></label><fieldset class="choice-field"><legend>预订方式</legend><div class="radio-grid">${RESERVATION_SOURCES.map(source=>`<label class="radio-option"><input type="radio" name="source" value="${source}" ${source==='手机'?'checked':''}><span>${source}</span></label>`).join('')}</div></fieldset><p>到场未开房，每小时提醒。</p><label>备注（选填）<input name="note" maxlength="100" placeholder="例如：王生/130****0000，晚上8点到"></label>`; }
@@ -79,10 +80,10 @@ function saleItemRow(selectedCategory=ctx.category, selectedProduct='', selected
   return `<div class="sale-item"><div class="deposit-item-head"><b>商品品项</b>${btn('移除','removeSaleItem','','quiet')}</div><label>类别<select name="saleCategory">${options(categories,uiCategory)}</select></label><label>商品<select name="saleProduct">${options(products.map(item=>[item.id,saleProductLabel(item)]),productId)}</select></label><label>销售规格<select name="saleSpec">${options(specs,spec)}</select></label>${stepper(999,'数量（按所选规格）','saleCount',value)}<p class="sale-line-total muted"></p></div>`;
 }
 
-function bindSaleForm() {
+function bindSaleForm(onTotal) {
   const f=ctx.modal.querySelector('form');
   let amount=0;
-  const updateAll=()=> {
+  const updateAll=event=> {
     amount=0;
     if (ctx.formalEnabled && f.dataset.form === 'sale') {
       ctx.salePricePlanId = ctx.state.orders.find(order => order.id === f.elements.order?.value)?.businessSession?.pricePlanId;
@@ -98,6 +99,7 @@ function bindSaleForm() {
       row.querySelector('.sale-line-total').textContent=`本行 ${money(price*count)} · ${p.name} ${option?.name || ''}`;
     });
     document.querySelector('#sale-total').textContent=`本次商品合计 ${money(amount)}`;
+    onTotal?.(amount,event);
   };
   f.addEventListener('change',updateAll); f.addEventListener('input',updateAll); f._updateSale=updateAll; updateAll();
   return ()=>amount;

@@ -92,7 +92,9 @@ async function commit(action, data, key) {
   if (ctx.formalEnabled) {
     if (!ctx.formal) throw new TypeError('Formal session unavailable');
     try {
-      const outcome = await ctx.formal.flow.submit(action, data);
+      const pending = ctx.formal.flow.submit(action, data);
+      updateConnectionStatus();
+      const outcome = await pending;
       if (ctx.modal.open) ctx.modal.close();
       ctx.formal.lastError = outcome.error ?? null;
       render();
@@ -122,6 +124,25 @@ function recoveryPage(record, state) {
   return `<header class="topbar"><div class="brand"><span class="brand-mark">金</span><span>金碧辉煌<small>KTV · 记录核对</small></span></div></header><main id="main"><section class="panel"><p class="eyebrow">本机记录需要核对</p><h1>已暂停保存</h1><p class="notice">${esc(record?.problem || '记录异常，已停止写入。')}</p>${orders ? `<p>可读取的历史订单 ${orders.length} 笔，付款 ${payments} 笔；这些记录仍在本机，当前仅供核对。</p>` : '<p>当前无法安全解析业务明细；原始记录仍可在下方查看。</p>'}<p>请先复制原始记录，交由维护人员核对当前套餐配置。修正本机主记录后再点“重新检查”。历史成交金额和付款不得按现价重算。</p><p class="muted">主记录：${esc(record?.key || '')}；${record?.backupSaved ? `另有恢复副本：${esc(record.backupKey)}` : record?.raw == null ? '当前无法读取主记录，仍禁止写入' : '独立副本未确认保存，主记录保持原样'}。</p>${btn('重新检查本机记录','retryRecovery','','primary')}</section>${rawView}</main>`;
 }
 
+const connectionLabels = {online:'在线',busy:'繁忙',offline:'离线'};
+export function connectionState(model=ctx.formal?.state.getState()) {
+  if (globalThis.navigator?.onLine===false || model?.phase==='unavailable' ||
+      (model?.phase!=='loading' && (model?.stale || (ctx.formal?.flow.getStatus().phase==='unknown' && ['network','timeout'].includes(ctx.formal?.lastError?.reason))))) return 'offline';
+  return ctx.formal?.state.isWritable() && ctx.formal.flow.getStatus().phase==='idle' &&
+    !ctx.formal.renderFailed && !ctx.busy ? 'online' : 'busy';
+}
+export function connectionStatusMarkup(status) {
+  return `<span class="brand-online" data-connection-state="${status}" role="status" aria-live="polite"><span class="brand-online-dot" aria-hidden="true"></span><span data-connection-label>${connectionLabels[status]}</span></span>`;
+}
+export function updateConnectionStatus(flash=false) {
+  const light=globalThis.document?.querySelector?.('[data-connection-state]');
+  if(!light)return;
+  const status=connectionState();
+  light.dataset.connectionState=status;
+  light.querySelector('[data-connection-label]').textContent=connectionLabels[status];
+  if(flash)light.animate?.([{opacity:1},{opacity:.35},{opacity:1}],{duration:350});
+}
+
 function renderFormal() {
   const sections = ctx.formal.workspace.sections;
   const grants = new Set(ctx.formal.session.permissionIds);
@@ -148,8 +169,6 @@ function renderFormal() {
   }
   const flow = ctx.formal.flow.getStatus();
   const model = ctx.formal.state.getState();
-  const writable = ctx.formal.state.isWritable() && flow.phase === 'idle' &&
-    !ctx.formal.renderFailed;
   const navigation = [['rooms','房态'],['inventory','库存'],['deposits','寄取酒'],
     ['report','报表'],['mine','我的']]
     .filter(([id]) => available[id]);
@@ -162,7 +181,7 @@ function renderFormal() {
     business_rejection: '服务器拒绝了这项业务操作，请核对当前状态。',
     invalid_input: '提交内容不符合要求，请核对后重新操作。'
   })[error?.code] ?? '暂时无法确认操作结果。';
-  const error = ctx.formal.lastError ?? model.error;
+  const error = ctx.formal.lastError ?? (model.phase === 'unavailable' ? null : model.error);
   const notice = flow.phase === 'unknown'
     ? '<p class="notice" role="alert">上一笔操作结果待确认。结果待确认，请先核对记录，不要重复操作。请勿重做；由原操作人员使用同一操作编号和完全相同的请求确认。</p>' +
       btn('确认上一笔结果', 'formalRetryUnknown')
@@ -175,10 +194,7 @@ function renderFormal() {
         btn('刷新', 'formalRefreshKnown')
       : error ? `<p class="notice" role="alert">${label(error)}${error.requestId ? ` 查询编号：${esc(error.requestId)}` : ''}</p>` : '';
   content = content.replace(/<h1>([\s\S]*?)<\/h1>/, (_,title)=>'<div class="page-title-row"><h1>'+title+'</h1>'+btn('刷新','formalRefresh','','secondary')+'</div>');
-  const online = writable && !model.stale && navigator.onLine;
-  const connectionWarning = online ? '' :
-    model.stale || !navigator.onLine ? '连接中断 · 历史快照只读' : '正在确认服务器状态 · 暂停写入';
-  ctx.app.innerHTML = `<header class="topbar"><a class="brand formal-brand" href="/" data-action="home"><span class="brand-mark">金</span><span><span class="brand-name-row">金碧辉煌${online?'<span class="brand-online"><span class="brand-online-dot" aria-hidden="true"></span>在线</span>':''}</span><small>KTV · 门店运营</small></span></a><div class="header-actions formal-header-actions"><span class="header-version">${date(ctx.state.clock)} · 版本 ${esc(model.snapshot.revision)}</span><div class="header-account">${grants.has('backend.view')?'<a class="secondary account-name management-entry" href="/admin.html">管理入口</a>':''}<details class="account-menu"><summary class="secondary account-name">${esc(currentUser().name)}</summary><div class="account-options"><button type="button" data-action="formalLogout">切换账号</button><button type="button" data-action="changeOwnPassword">修改密码</button></div></details></div></div></header><main id="main">${connectionWarning?'<div class="connection connection-warning" role="alert">'+connectionWarning+'</div>':''}${notice}${content}</main><nav class="bottom-nav" aria-label="营业导航">${navigation.map(([id,name]) => `<button data-action="nav" data-page="${id}" class="${ctx.page===id?'selected':''}" ${ctx.page===id?'aria-current="page"':''}>${name}</button>`).join('')}</nav>`;
+  ctx.app.innerHTML = `<header class="topbar"><a class="brand formal-brand" href="/" data-action="home"><span class="brand-mark">金</span><span><span class="brand-name-row">金碧辉煌${connectionStatusMarkup(connectionState(model))}</span><small>KTV · 门店运营</small></span></a><div class="header-actions formal-header-actions"><span class="header-version">${date(ctx.state.clock)} · 版本 ${esc(model.snapshot.revision)}</span><div class="header-account">${grants.has('backend.view')?'<a class="secondary account-name management-entry" href="/admin.html">管理入口</a>':''}<details class="account-menu"><summary class="secondary account-name">${esc(currentUser().name)}</summary><div class="account-options"><button type="button" data-action="formalLogout">切换账号</button><button type="button" data-action="changeOwnPassword">修改密码</button></div></details></div></div></header><main id="main">${notice}${content}</main><nav class="bottom-nav" aria-label="营业导航">${navigation.map(([id,name]) => `<button data-action="nav" data-page="${id}" class="${ctx.page===id?'selected':''}" ${ctx.page===id?'aria-current="page"':''}>${name}</button>`).join('')}</nav>`;
 }
 
 function render() {

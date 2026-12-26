@@ -49,6 +49,8 @@ export function stateFromServerSnapshot(snapshot, session) {
     withdrawals: array('deposits', 'withdrawals'),
     inventory: object('stock', 'inventory'),
     consumables: object('stock', 'consumables'),
+    ...(sections.stock && ['inventory.opening','inventory.adjust','inventory.approve'].some(p=>session.permissionIds?.includes(p)) &&
+      Array.isArray(workspace.inventoryMovements)?{inventoryMovements:workspace.inventoryMovements}:{}),
     expenses: array('expenses', 'expenses'),
     procurements: array('procurements', 'procurements'),
     incidents: array('incidents', 'incidents'),

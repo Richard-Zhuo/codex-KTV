@@ -167,3 +167,23 @@ test('06:08 projection uses explicit grants for offhours opening and retail base
  const retail=projectEmployeeWorkspace(source,context(['retail.sale']),options);
  assert.equal(retail.retailBusinessSession.pricePlanId,'night-existing-v1');assert.equal(retail.roomOpening,undefined);
 });
+
+test('库存流水仅三项库存权限可看，最近50条按新到旧且不暴露内部标识',()=>{
+ const source=state(), uuid='21eda7b3-1234-4234-8234-123456789abc';
+ source.ledger=Array.from({length:55},(_,i)=>({id:i,product:'water',delta:-i,time:'2026-12-26T13:18:00Z',source:'增购',reason:'盘点 '+uuid,counted:true,actualActorPrincipalId:'principal-a',orderId:uuid,secret:'private'}));
+ for(const grant of ['inventory.opening','inventory.adjust','inventory.approve']){
+  const view=projectEmployeeWorkspace(source,context([grant]),{employees});
+  assert.equal(view.inventoryMovements.length,50);
+  assert.equal(view.inventoryMovements[0].delta,-54);
+  assert.equal(view.inventoryMovements[49].delta,-5);
+  assert.equal(view.inventoryMovements[0].operatorName,'Employee A');
+  assert.equal(view.inventoryMovements[0].time,'2026-12-26T13:18:00Z');
+  assert.deepEqual(Object.keys(view.inventoryMovements[0]).sort(),['counted','delta','operatorName','productName','reason','source','time','unit'].sort());
+  assert.doesNotMatch(JSON.stringify(view.inventoryMovements),/21eda7b3|principal-a|private/);
+ }
+ for(const grant of ['room.open','order.sale','retail.sale','room.clean']){
+  const view=projectEmployeeWorkspace(source,context([grant]),{employees});
+  assert.equal(Object.hasOwn(view,'inventoryMovements'),false);
+ }
+ source.ledger=[];assert.deepEqual(projectEmployeeWorkspace(source,context(['inventory.adjust']),{employees}).inventoryMovements,[]);
+});

@@ -32,3 +32,12 @@ test('missing or malformed granted fields fail closed instead of inventing busin
   }
   assert.equal(stateFromServerSnapshot({ revision: 9, view: {} }, session), null);
 });
+
+test('库存流水须有库存权限且正式快照明确投影',()=>{
+ const workspace={serverNow:'2026-12-26T13:18:00Z',sections:{stock:true},inventory:{},consumables:{},inventoryMovements:[]};
+ assert.equal(Object.hasOwn(stateFromServerSnapshot(snapshot(workspace),session),'inventoryMovements'),false);
+ const granted={...session,permissionIds:['inventory.adjust']};
+ assert.deepEqual(stateFromServerSnapshot(snapshot(workspace),granted).inventoryMovements,[]);
+ delete workspace.inventoryMovements;
+ assert.equal(Object.hasOwn(stateFromServerSnapshot(snapshot(workspace),granted),'inventoryMovements'),false);
+});
