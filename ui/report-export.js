@@ -4,7 +4,7 @@ const yuan=n=>n===null?null:n/100;
 const round1=n=>Math.round(n*10)/10;
 const nextDay=d=>{const t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+1);return t.toISOString().slice(0,10);};
 const premiumOpening=new Set(['lm_can','jbw']);
-const moneyText=n=>n===null?'待核对':`¥${(n/100).toFixed(2)}`;
+const moneyText=n=>n===null?'待核对':`¥${(n/100).toFixed(2).replace(/\.00$/,'')}`;
 const sum=(rows,key)=>rows.reduce((n,r)=>n+r[key],0);
 // Allocation for combined receipts is a report estimate, not a new ledger fact.
 // Largest remainder with integer cents; exact net receipts are conserved.
@@ -25,13 +25,14 @@ export function buildReportSheets(report){
   const beerIds=[...beers.keys()];
   const detail=[['日期','房号','零食饮料','饮料/打',...beers.values()].map((v,i)=>i>=4?v+'/打':v).concat(['酒水食品应收','包间价格','其他实收','优惠合计','收入合计','备注'])];
   const dates=new Map();
-  const day=date=>{if(!dates.has(date))dates.set(date,{date,rooms:0,hours:0,known:0,missing:0,food:0,other:0,base:0,income:0,expense:0,active:false});return dates.get(date);};
+  const day=date=>{if(!dates.has(date))dates.set(date,{date,rooms:0,hours:0,known:0,missing:0,food:0,other:0,base:0,income:0,expense:0,active:false,notes:[],channels:new Map()});return dates.get(date);};
   for(let date=report.query.fromBusinessDate;date<report.query.toBusinessDate;date=nextDay(date))day(date);
   for(const e of data.expenses)day(e.date).expense+=e.amountCents;
   for(const event of data.flows){
     if(event.date<report.query.fromBusinessDate||event.date>=report.query.toBusinessDate)throw Error('营业日及资金区间不一致，请重新查询');
     const sign=event.amountCents<0?-1:1,[food,other,base]=allocateReceipts(Math.abs(event.amountCents),event.weights);
     const d=day(event.date);d.food+=sign*food;d.other+=sign*other;d.base+=sign*base;d.income+=event.amountCents;
+    if(event.method&&event.method!=='微信'&&event.room){const key=event.room+'房 '+event.method;const row=d.channels.get(key)??{room:event.room,method:event.method,amount:0};row.amount+=event.amountCents;d.channels.set(key,row);}
   }
   for(const o of [...data.orders].sort((a,b)=>a.businessDate.localeCompare(b.businessDate)||String(a.openedAt).localeCompare(String(b.openedAt)))){
     if(o.netReceiptsCents===null)throw Error('订单实收待核对');
@@ -39,23 +40,20 @@ export function buildReportSheets(report){
     const [,otherPaid]=allocateReceipts(o.netReceiptsCents,[food,other,base]);
     const d=day(o.businessDate);d.active=true;
     if(o.kind==='room'){d.rooms++;if(o.durationHours===null)d.missing++;else{d.hours+=o.durationHours;d.known++;}}
-    const notes=['本单截至查询时净实收；分类实收按应收比例分摊；酒水食品含套餐赠饮及所有商品销售'];
-    if(o.period==='day')notes.push('白天场');
-    if(o.kind==='retail')notes.push('独立零售');
-    if(o.kind==='room'&&o.durationHours===null)notes.push('开房时长待核对');
-    for(const p of o.channels)if(p.method!=='微信'&&p.amountCents!==0)notes.push(p.method+' '+moneyText(p.amountCents));
-    if(o.unpaidCents>0)notes.push('未付 '+moneyText(o.unpaidCents));
-    if(o.creditRemainingCents>0)notes.push('挂账 '+moneyText(o.creditRemainingCents));
-    if(o.gifts.length)notes.push('赠送 '+o.gifts.map(g=>`${g.name} ${g.quantity??'待核对'}${g.unit}`).join('、'));
+    const notes=[];
+    for(const p of o.channels)if(p.method!=='微信'&&p.amountCents!==0)notes.push(moneyText(p.amountCents)+' '+p.method);
+    if(o.unpaidCents>0)notes.push(moneyText(o.unpaidCents)+' 未付');
+    const roomName=o.kind==='retail'?'零售':o.room;
+    if(o.unpaidCents>0)d.notes.push(roomName+'房 '+moneyText(o.unpaidCents)+' 未付');
     const counts=new Map(beerIds.map(id=>[id,0]));let beverage=0;
-    for(const s of o.sales){if(counts.has(s.productId)){if(s.baseQuantity===null){counts.set(s.productId,null);notes.push(s.name+'数量待核对');}else if(counts.get(s.productId)!==null)counts.set(s.productId,counts.get(s.productId)+s.baseQuantity/12);}else if(s.category==='drink'){if(s.baseQuantity===null){beverage=null;notes.push(s.name+'数量待核对');}else if(beverage!==null)beverage+=s.baseQuantity/12;}}
-    for(const s of o.opening){if(counts.has(s.productId)){if(!Number.isSafeInteger(s.quantity)){counts.set(s.productId,null);notes.push(s.name+'开房数量待核对');}else if(counts.get(s.productId)!==null)counts.set(s.productId,counts.get(s.productId)+s.quantity/(premiumOpening.has(s.productId)?10:12));}else if(s.category==='drink'||s.category==='drink-choice'){if(!Number.isSafeInteger(s.quantity))beverage=null;else if(beverage!==null)beverage+=s.quantity/12;}}
-    detail.push([o.businessDate,o.room??'零售',yuan(sum(o.sales.filter(s=>['drink','soda','water','package-component','snack','food'].includes(s.category)),'amountCents')),beverage,...beerIds.map(id=>counts.get(id)),yuan(food),yuan(base),yuan(otherPaid),yuan(o.roundingCents),yuan(o.netReceiptsCents),notes.join('；')]);
+    for(const s of o.sales){if(counts.has(s.productId)){if(s.baseQuantity===null){counts.set(s.productId,null);}else if(counts.get(s.productId)!==null)counts.set(s.productId,counts.get(s.productId)+s.baseQuantity/12);}else if(s.category==='drink'){if(s.baseQuantity===null){beverage=null;}else if(beverage!==null)beverage+=s.baseQuantity/12;}}
+    for(const s of o.opening){if(counts.has(s.productId)){if(!Number.isSafeInteger(s.quantity)){counts.set(s.productId,null);}else if(counts.get(s.productId)!==null)counts.set(s.productId,counts.get(s.productId)+s.quantity/(premiumOpening.has(s.productId)?10:12));}else if(s.category==='drink'||s.category==='drink-choice'){if(!Number.isSafeInteger(s.quantity))beverage=null;else if(beverage!==null)beverage+=s.quantity/12;}}
+    detail.push([o.businessDate,o.kind==='retail'?'零售':o.room,yuan(sum(o.sales.filter(s=>['drink','soda','water','package-component','snack','food'].includes(s.category)),'amountCents')),beverage,...beerIds.map(id=>counts.get(id)),yuan(food),yuan(base),yuan(otherPaid),yuan(o.roundingCents),yuan(o.netReceiptsCents),notes.join('；')]);
   }
   const daily=[['日期','开房房间数','总开房时长（小时）','酒水食品实收','其他实收','房费实收','收入合计','当日支出','备注']];
   const months=new Map();
   for(const d of [...dates.values()].sort((a,b)=>a.date.localeCompare(b.date))){
-    const note='实收按实际收款、退款、冲正营业日；分类按应收比例分摊；支出按登记日期（不含资金周转）；开房按房单数，营业天数按有房单或零售日'+(d.missing?`；${d.missing}笔时长缺失，仅汇总已知时长`:'');
+    const note=[...[...d.channels.values()].filter(p=>p.amount!==0).map(p=>p.room+'房 '+moneyText(p.amount)+' '+p.method),...d.notes].join('；');
     daily.push([d.date,d.rooms,d.missing&&!d.known?null:round1(d.hours),yuan(d.food),yuan(d.other),yuan(d.base),yuan(d.income),yuan(d.expense),note]);
     const month=d.date.slice(0,7).replace('-','/');if(!months.has(month))months.set(month,{rooms:0,hours:0,known:0,missing:0,food:0,other:0,base:0,income:0,expense:0,days:0});
     const m=months.get(month);for(const k of ['rooms','hours','known','missing','food','other','base','income','expense'])m[k]+=d[k];if(d.active)m.days++;

@@ -63,7 +63,10 @@ test('room overview offers a direct retail action only with the existing formal 
   assert.ok(html.indexOf('class="room-card retail-card"')>html.lastIndexOf('data-action="room"'));
   assert.doesNotMatch(html,/retail-entry|选择包间开始操作|无需房间 · 选择商品后确认收款|data-action="startRetail"/);
   assert.deepEqual(ctx.state, before);
-  for (const grants of [[], ['retail.sale'], ['staff.record']]) {
+  ctx.formal.session.permissionIds = ['retail.sale'];
+  assert.match(roomsPage(), /class=\"room-card retail-card\"/);
+  assert.doesNotMatch(retailPage(), /data-action=\"startRetail\"/);
+  for (const grants of [[], ['staff.record']]) {
     ctx.formal.session.permissionIds = grants;
     assert.doesNotMatch(roomsPage(), /class="room-card retail-card"/);
   }

@@ -7,7 +7,7 @@ const run=(state,action,data={})=>transact(state,action,data,'finality-'+(++seri
 function opened(){const state=initialState();state.user='administrator';state.clock='2026-10-05T20:00:00+08:00';return run(state,'open',{room:'V01',beer:'bw'});}
 const room=state=>state.rooms.find(r=>r.id==='V01');
 test('K01: 168 due, 150 paid and 18 pending waiver keep the order and room active, replay only returns original state',()=>{
-  const before=opened(),id=before.orders[0].id,payload={order:id,payments:[{method:'现金',amount:15000}]};
+  const before=opened(),id=before.orders[0].id,payload={order:id,payments:[{method:'现金',amount:15000}],differenceNote:'现场核对'};
   const after=transact(before,'settle',payload,'pending-once'),order=after.orders[0];
   assert.equal(total(order),16800);assert.equal(collected(after),15000);assert.equal(outstanding(order),1800);
   assert.equal(order.roundingReview.status,'待审核');assert.equal(order.roundingReview.amount,1800);
@@ -23,7 +23,7 @@ test('K06: 168 due, 160 paid and 8 directly effective rounding leave zero outsta
 });
 
 test('K01 approval: the existing 150 payment stays intact; approved 18 waiver closes and releases in the same transaction',()=>{
-  const before=opened(),id=before.orders[0].id,pending=run(before,'settle',{order:id,payments:[{method:'现金',amount:15000}]}),payments=structuredClone(pending.orders[0].payments);
+  const before=opened(),id=before.orders[0].id,pending=run(before,'settle',{order:id,payments:[{method:'现金',amount:15000}],differenceNote:'现场核对'}),payments=structuredClone(pending.orders[0].payments);
   pending.user='zhuBoss';
   const approved=run(pending,'approveRounding',{order:id}),order=approved.orders[0];
   assert.equal(order.roundingReview.status,'已批准');assert.equal(outstanding(order),0);assert.deepEqual(order.payments,payments);
@@ -32,7 +32,7 @@ test('K01 approval: the existing 150 payment stays intact; approved 18 waiver cl
 
 test('K06: approved rounding remains effective when extra charges keep the order active and a later full payment replaces current rounding',()=>{
   let state=opened(),id=state.orders[0].id;
-  state=run(state,'settle',{order:id,payments:[{method:'现金',amount:15000}]});
+  state=run(state,'settle',{order:id,payments:[{method:'现金',amount:15000}],differenceNote:'现场核对'});
   state=run(state,'otherCharge',{order:id,category:'其他',item:'Additional service',amount:5000});
   state.user='zhuBoss';
   state=run(state,'approveRounding',{order:id});assert.equal(outstanding(state.orders[0]),5000);assert.equal(state.orders[0].status,'营业中');
@@ -44,7 +44,7 @@ test('K06: approved rounding remains effective when extra charges keep the order
 for (const difference of [999, 1000, 1001]) {
   test('rounding finality: ordinary ' + difference + ' cents uses the existing 10-yuan boundary', () => {
     const before = opened(), id = before.orders[0].id;
-    const state = run(before, 'settle', { order: id, payments: [{ method: '现金', amount: 16800 - difference }] });
+    const state = run(before, 'settle', { order: id, payments: [{ method: '现金', amount: 16800 - difference }], differenceNote:'现场核对' });
     const order = state.orders[0], needsReview = difference > 1000;
     assert.equal(order.rounding, difference);
     assert.equal(Boolean(order.roundingReview), needsReview);
@@ -57,7 +57,7 @@ for (const difference of [999, 1000, 1001]) {
 
 test('K01 rejection: 150 stays collected, 18 stays outstanding and the room stays occupied; later pay only collects the remainder', () => {
   const before = opened(), id = before.orders[0].id;
-  const pending = run(before, 'settle', { order: id, payments: [{ method: '现金', amount: 15000 }] });
+  const pending = run(before, 'settle', { order: id, payments: [{ method: '现金', amount: 15000 }], differenceNote:'现场核对' });
   const payments = structuredClone(pending.orders[0].payments);
   const rejected = run(pending, 'rejectRounding', { order: id, decisionNote: 'Not approved' });
   const order = rejected.orders[0];
@@ -94,13 +94,13 @@ test('K06: several collect payments and channels plus one effective waiver recon
 
 test('K06: a later settlement retains prior approved waivers and all real payments, each waiver is effective once', () => {
   let state = opened(); const id = state.orders[0].id;
-  state = run(state, 'settle', { order: id, payments: [{ method: '现金', amount: 15000 }] });
+  state = run(state, 'settle', { order: id, payments: [{ method: '现金', amount: 15000 }], differenceNote:'现场核对' });
   state = run(state, 'otherCharge', { order: id, category: '其他', item: 'Additional service', amount: 5000 });
   state.user='zhuBoss';
   state = run(state, 'approveRounding', { order: id });
   const earlier = structuredClone(state.orders[0].roundingReview);
   state.user='administrator';
-  state = run(state, 'settle', { order: id, payments: [{ method: '微信', amount: 3000 }] });
+  state = run(state, 'settle', { order: id, payments: [{ method: '微信', amount: 3000 }], differenceNote:'现场核对' });
   assert.equal(state.orders[0].rounding, 2000); assert.equal(outstanding(state.orders[0]), 2000);
   assert.equal(state.orders[0].roundingHistory.length, 1);
   assert.deepEqual(state.orders[0].roundingHistory[0].roundingReview, earlier);

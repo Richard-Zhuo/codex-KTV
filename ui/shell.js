@@ -4,7 +4,7 @@ import { deviceOpeningRejectionText } from './device-progress.js';
 
 import { allowedPermission, btn, ctx, currentUser, date, esc } from './context.js';
 import { roomsPage } from './pages/rooms.js';
-import { retailPage } from './pages/retail.js';
+import { inventoryPage } from './dialogs/admin.js';
 import { depositPage } from './pages/deposits.js';
 import { taskCenterPage } from './pages/tasks.js';
 import { systemManagementPage } from './pages/admin.js';
@@ -126,7 +126,7 @@ function renderFormal() {
   const sections = ctx.formal.workspace.sections;
   const grants = new Set(ctx.formal.session.permissionIds);
   const available = {
-    rooms: sections.rooms || ['refundPayment','cancelOrder'].some(a=>ctx.formal.workspace.financial?.capabilities?.[a]?.allowed), retail: grants.has('retail.sale'),
+    rooms: sections.rooms || grants.has('retail.sale') || ['refundPayment','cancelOrder'].some(a=>ctx.formal.workspace.financial?.capabilities?.[a]?.allowed), inventory: sections.stock,
     deposits: sections.deposits,
     tasks: sections.financial || sections.roomIssueReviews || sections.inventoryReviews ||
       sections.incidents || sections.expenses || sections.orders,
@@ -135,8 +135,8 @@ function renderFormal() {
     incidents: sections.incidents
   };
   if (!available[ctx.page]) ctx.page = available.rooms ? 'rooms' :
-    available.retail ? 'retail' : 'mine';
-  const pages = { rooms: roomsPage, retail: retailPage, deposits: depositPage,
+    available.inventory ? 'inventory' : 'mine';
+  const pages = { rooms: roomsPage, inventory: inventoryPage, deposits: depositPage,
     tasks: taskCenterPage, report: reportPage, mine: minePage,
     expenses: expensesPage, procurement: procurementPage,
     incidents: incidentPage };
@@ -150,7 +150,7 @@ function renderFormal() {
   const model = ctx.formal.state.getState();
   const writable = ctx.formal.state.isWritable() && flow.phase === 'idle' &&
     !ctx.formal.renderFailed;
-  const navigation = [['rooms','房态'],['retail','零售'],['deposits','寄取酒'],
+  const navigation = [['rooms','房态'],['inventory','库存'],['deposits','寄取酒'],
     ['report','报表'],['mine','我的']]
     .filter(([id]) => available[id]);
   const label = error => deviceOpeningRejectionText(error) ?? ({
@@ -197,10 +197,10 @@ function render() {
   if (ctx.APP_ENTRY === 'staff' && ctx.page === 'manage') ctx.page = 'rooms';
   const content = ctx.APP_ENTRY === 'admin' && !canManage
     ? `<section class="panel portal-denied"><p class="eyebrow">系统管理</p><h1>当前身份不能进入系统后台</h1><p>请切换为有“进入系统管理后台”权限的身份，或返回员工系统继续营业操作。</p><a class="entry-link primary" href="/">返回员工系统</a></section>`
-    : ctx.page==='rooms'?roomsPage():ctx.page==='retail'?retailPage():ctx.page==='deposits'?depositPage():ctx.page==='tasks'?taskCenterPage():ctx.page==='manage'?systemManagementPage():ctx.page==='expenses'?expensesPage():ctx.page==='procurement'?procurementPage():ctx.page==='incidents'?incidentPage():ctx.page==='report'?reportPage():minePage();
+    : ctx.page==='rooms'?roomsPage():ctx.page==='inventory'?inventoryPage():ctx.page==='deposits'?depositPage():ctx.page==='tasks'?taskCenterPage():ctx.page==='manage'?systemManagementPage():ctx.page==='expenses'?expensesPage():ctx.page==='procurement'?procurementPage():ctx.page==='incidents'?incidentPage():ctx.page==='report'?reportPage():minePage();
   const navItems = ctx.APP_ENTRY === 'admin'
     ? (canManage ? [['manage','▧','系统']] : [])
-    : [['rooms','▦','房间'],...(allowedPermission('retail.sale')?[['retail','▣','零售']]:[]),['deposits','▤','存取酒'],...(allowedPermission('report.view')?[['report','▤','报表']]:[]),['mine','○','我的']];
+    : [['rooms','▦','房间'],...(['inventory.opening','inventory.adjust','inventory.approve'].some(allowedPermission)?[['inventory','▣','库存']]:[]),['deposits','▤','存取酒'],...(allowedPermission('report.view')?[['report','▤','报表']]:[]),['mine','○','我的']];
   const portalLink = ctx.APP_ENTRY === 'admin'
     ? '<a class="entry-link" href="/">员工系统</a>'
     : canManage ? '<a class="entry-link" href="/admin">系统管理</a>' : '';

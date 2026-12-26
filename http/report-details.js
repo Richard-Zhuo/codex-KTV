@@ -69,7 +69,9 @@ export function projectReportDetails(state, model, query, employees=[]) {
     const order=byId.get(event.orderId);if(!order){complete=false;continue;}
     let date;try{date=businessDateFor(event.occurredAt,{timeZone:zone});}catch{complete=false;continue;}
     const food=sum([order.packageGiftValueCents??order.gift??0,...rows(order.sales).map(amount)]),other=sum(rows(order.otherCharges).map(amount)),base=sum([order.packageBaseCents??order.base??0]);
-    flows.push({date,amountCents:sign*event.amount,weights:[food,other,base]});
+    const method=event.method??event.refundChannel??rows(order.payments).find(p=>p.paymentId===event.originalPaymentId)?.method;
+    if(typeof method!=='string'||!method){complete=false;continue;}
+    flows.push({date,amountCents:sign*event.amount,weights:[food,other,base],room:order.kind==='retail'?'零售':order.room,method});
   }
   // IDs are only internal grouping keys. Expose a report-local index, no principal/contact/proof fields.
   const staff=[...people.values()].map((p,i)=>({...p,key:String(i)}));

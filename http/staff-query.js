@@ -79,7 +79,7 @@ const order = (value, context, grants) => ({
     'openSource', 'reservedBy', 'reservationSource', 'status', 'packageId',
     'packageNameSnapshot', 'packagePriceCents', 'packageBaseCents',
     'packageGiftValueCents', 'base', 'gift', 'period', 'rounding',
-    'roundingType', 'roundingNote']),
+    'roundingType', 'roundingNote', 'roundingPolicyVersion', 'roundingBasisCents']),
   voucher: value.voucher ? pick(value.voucher, ['provider', 'covered', 'status']) : null,
   drinks: rows(value.drinks, drink),
   extras: rows(value.extras, item => pick(item, ['product', 'productId',
@@ -95,6 +95,7 @@ const order = (value, context, grants) => ({
   giftRequests: rows(value.giftRequests, giftRequest),
   payments: rows(value.payments, payment),
   roundingReview: review(value.roundingReview),
+  roundingHistory: rows(value.roundingHistory, r=>({...pick(r,['rounding','roundingType','roundingNote','roundingPolicyVersion','roundingBasisCents']),roundingReview:review(r.roundingReview)})),
   credit: credit(value.credit, context, grants),
   creditHistory: rows(value.creditHistory, item => pick(item, [
     'decisionBy', 'decidedByPrincipalId', 'decisionAt', 'decisionStatus',

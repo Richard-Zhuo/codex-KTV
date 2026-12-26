@@ -115,7 +115,7 @@ function taskCenterPage() {
   const reviewViews={
     creditApproval:['挂账审批','按金额对应的店长或老板权限处理。',creditApprovalCards],
     creditRepayment:['挂账回款审核','批准后才扣减欠款并计入实收。',repaymentReviewCards],
-    rounding:['抹零审核','超过10元须老板批准。',roundingReviewCards],
+    rounding:['抹零审核','超出免审批范围须老板批准。',roundingReviewCards],
     gift:['赠酒水小吃审核','待确认赠送会阻止结账或挂账。',giftRequestCards],
     roomRecovery:['房间恢复审核','故障标记立即生效，恢复为空房才需审核。',roomIssueReviewCards],
     inventory:['库存盘点审核','批准后才改变酒水或消耗品账面数量。',inventoryReviewCards],

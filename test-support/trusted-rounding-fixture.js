@@ -3,7 +3,7 @@ export { paymentOrder, paymentOrderId, seedTrustedPayments };
 export const settleCommand = (key = 'settle-first', revision = 0, difference = 1001, changes = {}) => ({
   operationKey: key, expectedRevision: revision, action: 'settle',
   payload: { order: paymentOrderId, payments: [{ method: '微信', amount: 12000 }, { method: '现金', amount: 9200 - difference }],
-    differenceType: '免零', ...changes }
+    differenceType: '免零', ...(difference>1000?{differenceNote:'现场核对'}:{}), ...changes }
 });
 export const roundingCommand = (action = 'approveRounding', key = 'rounding-first', revision = 0, changes = {}) => ({
   operationKey: key, expectedRevision: revision, action,

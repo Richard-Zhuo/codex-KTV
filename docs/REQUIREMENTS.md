@@ -416,8 +416,8 @@ Meituan production redemption = NOT ENABLED。Fake Gateway 仅用于显式隔离
 - 收钱和结账均支持微信、支付宝、现金、美团、抖音多笔付款，合计必须匹配。
 - 正式 trusted collect／pay 分别只检查 payment.collect／payment.settle；实际操作者、权限和付款时间只取同事务 session context。collect／pay／settle 的新 payment 生成安全随机 UUID paymentId，保存 occurredAt=dbNow、recordedByPrincipalId；person/time 只作可信兼容快照，不复制客户端身份或 ID。旧付款不回填，不按姓名推断。collect 收足当前 charge 后继续营业，pay 无免零且收足全部余款后转待清洁；原金额、渠道、charge 顺序和赠酒待确认阻断不变。付款、订单／房态、revision、operation、audit 同一原子提交；拒绝授权不占 key，重试原 key 只返回原终态。可信付款的独立资金口径与营业日冻结见下文 K05 契约。
 - 正式 trusted settle 保持 payment.settle 及现有金额／说明校验，结清时机遵循本条修复后的免零生效规则。需审核的 roundingReview 保存 session 的 submittedByPrincipalId 和冻结 DB submittedAt；approveRounding／rejectRounding 从锁定 review 读取此 principal，均要求 rounding.approve，本人另需 review.self。实际免零 >1000 分的批准（无论申请人是谁）均要求已配置的 DB rounding.self.excess；本人驳回和 ≤1000 分特殊情况本人批准不要求该属性。payload 身份／角色／属性无效；legacy 无可信申请 principal 或免零事实无法安全解释时两决定均授权拒绝且不占 key。决定保存 decidedByPrincipalId／DB decidedAt，姓名仅显示。K01／K06 本批修复：需审核时仅提交真实 payment 和 pending review，订单保持营业、房间保持占用；批准使免零生效，重新核对余额为零时才与决定一同关单及转待清洁。驳回不生效，已收 payment 保留，不退款、不自动补款或再结算。
-- 正式免零差额不超过 10 元时，现场可直接免零，主要用于凑整 5 元或整 10 元（例如应付 168 元下调至 160 元）；免零不得超过实际未收金额或造成负数应付；超过 10 元须进入审批，未经批准不得当作已收或完成合法结账。超过10元只允许具有 rounding.approve 及已配置 rounding.self.excess 属性的老板批准；本人申请仍须 review.self。其他人员可按原权限驳回，不可批准超额免零。卓益没有最终结账权限，不能借免零审批绕过该限制。普通 ≤10 元直接免零与真实付款、关单和房态在同一事务生效；新结账统一按差额金额决定是否审批，10元内可留空说明且免审批；员工端超过10元要求填写说明；兼容旧普通免零请求，但金额门禁不变。历史已生成审核记录不改写。
-- `outstanding = max(0, total − 原有有效 payments 合计 − 已生效免零)`。当前 `rounding` 与可选 `roundingHistory` 只计入明确无 review 的普通 ≤1000 分直免，以及金额一致且状态明确为已批准的 review；pending、rejected、状态或金额不明的 legacy 记录均不抵扣。后续合法 pay／settle 替换当前免零字段前保留原事实快照，不回填未知状态。免零不生成 payment、不计资金流水；不把免零计入资金流水；双口径报表见下文。
+- 正式结账免审批抹零：房单应收总额小于500元为10元、500至不足1000元为50元、1000元及以上为100元；独立零售仍为10元。超过10元无论是否免审批均须非空说明。超档批准仍需 rounding.approve 与已配置 rounding.self.excess，本人批准仍需 review.self；其他人员只能依原权限驳回。不得超过实际未收金额，待审批不释放房间，不伪造收款。新增直接生效的大额抹零保留当次可信应收依据；历史已生成审核记录不改写。
+- `outstanding = max(0, total − 原有有效 payments 合计 − 已生效免零)`。当前 `rounding` 与可选 `roundingHistory` 只计入明确无 review 的普通 ≤1000 分直免、带可信阶梯应收依据及说明的新版直免，以及金额一致且状态明确为已批准的 review；pending、rejected、状态或金额不明的 legacy 记录均不抵扣。后续合法 pay／settle 替换当前免零字段前保留原事实快照，不回填未知状态。免零不生成 payment、不计资金流水；不把免零计入资金流水；双口径报表见下文。
 - 所有演示身份均可从结账申请挂账。手机号或顾客姓名至少填写一个，挂账备注和经办签名必填；只挂尚未收取的余额。
 - 挂账金额不超过 1000 元由店长审批，超过 1000 元由老板审批；提单起 24 小时到期，挂账不计入实收。
 - 正式 trusted `credit` 申请创建只使用 session context 的 `credit.apply`、principal 和冻结 `dbNow`。新 `order.credit` 保存 `submittedByPrincipalId`，`submittedById` 不填演示 ID，`person` 仅作可信显示快照；payload 身份／权限／时钟不得覆盖。顾客姓名、手机号和签名仍是业务输入；金额只取原未收余额，期限仍为提单后 24 小时，原待审批和房态释放语义保持。原 approver 岗位标签仅保留既有业务路由，创建链不判断 manager／boss 属性；决定链见下一条，回款申请见下文。授权拒绝不占操作键，既有终态重放及完整 rollback 保持。
@@ -561,3 +561,9 @@ The optional COS publisher must consume only a locally verified encrypted backup
 ## 员工卡片与页面精简（2026-12-27）
 - 独立零售入口沿用原权限，置于房态卡片网格末尾，点击打开零售账单页；金额仅汇总已有授权快照中独立零售原收款，按真实付款时间的北京时间06:00营业日归属，不包括包间、不代替扣退款/冲正后的净实收；缺失有效收款事实时提示待核对，不扩大授权查询。
 - 主标题和刷新协调，零售新建全宽，房态退款／撤单、我的现金取出／付款冲正各双列；单权限自然全宽。存酒手机号及姓名均支持子串匹配，既有搜索权限和操作保持不变。
+
+## 营业界面及阶梯抹零迭代（2026-12-27）
+- 以销售规格排序与显示为前端规则，不修改基础单位、价格和库存校验。库存页仅使用已有授权快照；零售由房态卡片打开本营业日账单弹窗，新增零售仍为既有一次性收款成交。已结账零售禁止通过界面绕过增购、撤单条件。
+- 报表隐藏未知房型及正文重复版本号；零售单参与现有金额合计，包间明细备注只列非微信渠道净额及未付，日报备注按资金实际日期的渠道净额及开单营业日未付，分类实收仍为按应收比例分摊（不变更账本）。
+- 收钱页列出待收费用及北京时间，仅允许单选服务器指定的最近一笔未收增购/其他费用（无增购/其他费用待收时收开房费用），锁定完整待收金额、选择一个付款渠道后提交。不提供组合收款、部分金额或不入账的备注框；现有 collect 服务端顺序、金额、权限及事务合同不变。
+- 房间故障/维护与恢复照片、支出图片凭证共用取消与预览控件；取消清空文件和待提交数据，迟到处理结果不得恢复已取消照片。就绪仅显示文件名，预览直接使用压缩后的 JPEG data URL，不改变 300 KiB 限制或安全策略。

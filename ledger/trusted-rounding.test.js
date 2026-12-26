@@ -208,3 +208,27 @@ test('approveRounding: revoked excess attribute denies new key before handled-st
   const terminal=await f.app.execute(retry,f.credential);assert.equal(terminal.status,'business-rejected');
   const head=await f.memory.read();assert.deepEqual(head.state,before.state);assert.equal(head.revision,1);assert.equal(head.audit.length,1);assert.equal(head.operationResults.size,2);
 });
+
+test('阶梯抹零：四档临界值、说明、老板审批与有效金额',async()=>{
+ for(const [gross,limit] of [[49900,1000],[50000,5000],[99900,5000],[100000,10000]]){
+  for(const diff of [limit,limit+1]){
+   const f=fixture({prepare:s=>{const o=paymentOrder(s);o.packageBaseCents=gross;o.packageGiftValueCents=0;o.sales=[];o.otherCharges=[];o.payments=[];}});
+   const cmd=settleCommand('tier',0,diff,{payments:[{method:'现金',amount:gross-diff}],differenceNote:diff>1000?'现场核对':''});
+   assert.equal((await f.app.execute(cmd,f.credential)).status,'committed');
+   const o=paymentOrder((await f.memory.read()).state);assert.equal(Boolean(o.roundingReview),diff>limit);assert.equal(outstanding(o),diff>limit?diff:0);
+  }
+  const f=fixture({prepare:s=>{const o=paymentOrder(s);o.packageBaseCents=gross;o.packageGiftValueCents=0;o.sales=[];o.otherCharges=[];o.payments=[];}});
+  assert.equal((await f.app.execute(settleCommand('blank',0,1001,{payments:[{method:'现金',amount:gross-1001}],differenceNote:'   '}),f.credential)).status,'business-rejected');
+ }
+});
+
+test('千元超档抹零仍须老板属性与审核权限',async()=>{
+ const f=fixture({prepare:s=>{const o=paymentOrder(s);o.packageBaseCents=100000;o.packageGiftValueCents=0;o.sales=[];o.otherCharges=[];o.payments=[];}});
+ assert.equal((await f.app.execute(settleCommand('large',0,10001,{payments:[{method:'现金',amount:89999}],differenceNote:'现场核对'}),f.credential)).status,'committed');
+ f.auth.permissions=['rounding.approve','review.self'];f.auth.attributes=[];
+ await assert.rejects(f.app.execute(roundingCommand('approveRounding','denied-tier',1),f.credential),denied);
+ assert.equal(outstanding(paymentOrder((await f.memory.read()).state)),10001);
+ f.auth.attributes=['rounding.self.excess'];
+ assert.equal((await f.app.execute(roundingCommand('approveRounding','owner-tier',1),f.credential)).status,'committed');
+ assert.equal(outstanding(paymentOrder((await f.memory.read()).state)),0);
+});

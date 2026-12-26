@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
-import { compressPhoto, preparePhoto, photoPending } from './evidence-photo.js';
+import { compressPhoto, preparePhoto, photoPending, evidencePhotoFields } from './evidence-photo.js';
 import { readJson } from '../http/transport.js';
 import { HTTP_LIMITS, secureRequest } from '../production/http-security.js';
 import { initialState, transact } from '../rules.js';
@@ -43,10 +43,16 @@ function browser(t, sizes = [limit]) {
 }
 function fixture(id){
   const data={value:'旧图'},name={value:'旧名'},status={},submit={},error={};
+  const preview={},hint={},cancel={},close={},image={removeAttribute(key){assert.equal(key,'src');delete this.src;}};
+  const viewer={open:false,showModal(){this.open=true;},close(){this.open=false;this.onclose?.();}};
+  const listeners=new Map(),parent={addEventListener(type,fn){listeners.set(type,fn);},removeEventListener(type,fn){if(listeners.get(type)===fn)listeners.delete(type);}};
   const fields={['#'+id+'-data']:data,['#'+id+'-name']:name,['#'+id+'-status']:status,
+    ['#'+id+'-preview']:preview,['#'+id+'-hint']:hint,['#'+id+'-cancel']:cancel,
+    ['#'+id+'-viewer']:viewer,['#'+id+'-close']:close,['#'+id+'-image']:image,
     '[type=submit]':submit,'.form-error':error};
   const form={querySelector:key=>fields[key]};
-  return {input:{form,id,files:[photo]},data,name,status,submit,form};
+  const input={form,id,files:[photo],closest:()=>parent,get value(){return this.files.length?'fakepath':'';},set value(value){if(value==='')this.files=[];}};
+  return {input,data,name,status,submit,form,preview,hint,cancel,viewer,close,image,listeners};
 }
 
 test('大图按方向等比缩小，先降低质量再降低最长边，边界值可用',async t=>{
@@ -79,7 +85,7 @@ for(const id of ['room-issue-photo','expense-proof']){
     await pending;
     assert.equal(photoPending(f.form),false);
     assert.equal(f.submit.disabled,false);
-    assert.match(f.status.textContent,/已就绪：前台现场.jpg（压缩后 300 KB）/);
+    assert.equal(f.status.textContent,'已就绪：前台现场.jpg');
     const room=id==='room-issue-photo';
     const action=room?'markRoomIssue':'expense';
     const payload=room?{room:'V01',issueType:'故障',evidencePhoto:f.data.value,evidencePhotoName:f.name.value}:
@@ -120,6 +126,33 @@ test('损坏照片和持续超限的结果在弹窗内报错，不保留旧照�
     assert.equal(f.data.value,'');
     assert.equal(f.name.value,'');
   }
+});
+
+for(const id of ['room-issue-photo','expense-proof']){
+  test(id+' 共用凭证控件支持预览、关闭、取消、重新选择同图',async t=>{
+    browser(t,[1024]);const f=fixture(id);
+    const markup=evidencePhotoFields(id,'凭证','proof','proofName');
+    assert.match(markup,/aria-label="取消已选图片" hidden>×/);assert.match(markup,/查看大图/);
+    await preparePhoto(f.input);
+    assert.equal(f.cancel.hidden,false);assert.equal(f.preview.disabled,false);assert.equal(f.hint.hidden,false);
+    assert.equal(f.status.textContent,'已就绪：前台现场.jpg');
+    f.preview.onclick();assert.equal(f.viewer.open,true);assert.equal(f.image.src,f.data.value);
+    f.close.onclick();assert.equal(f.viewer.open,false);assert.equal(f.image.src,undefined);assert.equal(f.listeners.size,0);
+    f.preview.onclick();f.viewer.onclick({target:f.viewer});assert.equal(f.viewer.open,false);
+    f.preview.onclick();f.listeners.get('close')();assert.equal(f.viewer.open,false);assert.equal(f.image.src,undefined);
+    f.cancel.onclick();assert.equal(f.input.value,'');assert.equal(f.data.value,'');assert.equal(f.name.value,'');
+    assert.equal(f.cancel.hidden,true);assert.equal(f.preview.disabled,true);assert.equal(f.hint.hidden,true);assert.equal(photoPending(f.form),false);
+    f.input.files=[photo];await preparePhoto(f.input);assert.equal(f.name.value,'前台现场.jpg');
+  });
+}
+
+test('压缩期间取消：迟到结果不能恢复照片，也不阻止空凭证提交',async t=>{
+  browser(t,[1024]);const f=fixture('expense-proof');let resume;
+  globalThis.createImageBitmap=()=>new Promise(r=>{resume=r;});
+  const pending=preparePhoto(f.input);assert.equal(f.cancel.hidden,false);assert.equal(f.submit.disabled,true);
+  f.cancel.onclick();assert.equal(f.submit.disabled,false);assert.equal(photoPending(f.form),false);
+  resume({width:600,height:800});await pending;
+  assert.equal(f.input.value,'');assert.equal(f.data.value,'');assert.equal(f.name.value,'');assert.equal(f.preview.disabled,true);
 });
 test('快速更换图片时迟到的处理结果不得覆盖新图',async t=>{
   browser(t,[1024]);

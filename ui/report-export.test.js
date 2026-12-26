@@ -29,3 +29,13 @@ test('跨营业日回款与退款按实际资金日期归属，不移回开房�
  const r=structuredClone(report);r.exportDetails.flows=[{date:'2027-01-01',amountCents:10000,weights:[0,0,10000]},{date:'2027-01-01',amountCents:-2000,weights:[0,0,10000]}];
  const [,daily,monthly]=buildReportSheets(r);assert.equal(daily.rows[1][6],0);assert.equal(daily.rows[2][6],80);assert.equal(monthly.rows[3][7],80);
 });
+
+test('零售归类及两表备注只列非微信及未付；资金归属日期不变',()=>{
+ const r=structuredClone(report),data=r.exportDetails;
+ data.orders=[{...base,room:'V01',channels:[{method:'微信',amountCents:7000},{method:'现金',amountCents:20000}]},{...base,kind:'retail',room:null,baseCents:0,sales:[{productId:'bw',name:'百威',category:'beer',baseQuantity:8,amountCents:8000}],netReceiptsCents:8000,channels:[{method:'现金',amountCents:8000}],roundingCents:0},{...base,room:'V02',unpaidCents:10000,channels:[{method:'微信',amountCents:17000}],netReceiptsCents:17000}];
+ data.flows=[{date:'2026-12-31',amountCents:20000,weights:[0,0,10000],room:'V01',method:'现金'},{date:'2026-12-31',amountCents:7000,weights:[0,0,10000],room:'V01',method:'微信'},{date:'2026-12-31',amountCents:8000,weights:[8000,0,0],room:'零售',method:'现金'},{date:'2026-12-31',amountCents:17000,weights:[0,0,10000],room:'V02',method:'微信'}];
+ const [detail,daily,monthly]=buildReportSheets(r);
+ assert.equal(detail.rows[2][1],'零售');assert.equal(detail.rows[1].at(-1),'¥200 现金');assert.equal(detail.rows[2].at(-1),'¥80 现金');assert.equal(detail.rows[3].at(-1),'¥100 未付');
+ assert.equal(daily.rows[1].at(-1),'V01房 ¥200 现金；零售房 ¥80 现金；V02房 ¥100 未付');assert.equal(daily.rows[1][6],520);assert.equal(monthly.rows[1][7],520);
+ const wechat=structuredClone(r);wechat.exportDetails.orders=[{...base,channels:[{method:'微信',amountCents:27000}]}];wechat.exportDetails.flows=[{date:'2026-12-31',amountCents:27000,weights:[18000,0,10000],room:'V01',method:'微信'}];const [w,d]=buildReportSheets(wechat);assert.equal(w.rows[1].at(-1),'');assert.equal(d.rows[1].at(-1),'');
+});

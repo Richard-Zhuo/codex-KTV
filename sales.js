@@ -34,7 +34,13 @@ export function effectiveRoundingCents(order) {
     if (!Number.isSafeInteger(amount) || amount <= 0) return sum;
     const review = record.roundingReview;
     if (review !== null) return review?.status === '已批准' && review.amount === amount ? sum + amount : sum;
-    return record.roundingType === '免零' && amount <= SMALL_ROUNDING_LIMIT_CENTS ? sum + amount : sum;
+    if (record.roundingType !== '免零') return sum;
+    if (amount <= SMALL_ROUNDING_LIMIT_CENTS) return sum + amount;
+    // Only new settlements persist the trusted tier basis; do not reinterpret old waivers.
+    return record.roundingPolicyVersion === 'tiered-v1' &&
+      Number.isSafeInteger(record.roundingBasisCents) && record.roundingBasisCents <= total(order) &&
+      typeof record.roundingNote === 'string' && record.roundingNote.trim() &&
+      amount <= roundingApprovalLimit(order.kind, record.roundingBasisCents) ? sum + amount : sum;
   }, 0);
 }
 export const outstanding = order => Math.max(0, total(order) - orderPaymentCredit(order) - effectiveRoundingCents(order));
@@ -158,7 +164,11 @@ function validatePayments(payments, amount) {
   return payments;
 }
 const SMALL_ROUNDING_LIMIT_CENTS = 1000; // 门店小额免零上限：10 元。
-function validateSettlementPayments(payments, amount, differenceType = '免零', differenceNote = '') {
+export function roundingApprovalLimit(kind, gross) {
+  if (!Number.isSafeInteger(gross) || gross < 0) throw new BusinessRejection('应收金额无效');
+  return kind === 'room' ? gross >= 100000 ? 10000 : gross >= 50000 ? 5000 : 1000 : 1000;
+}
+function validateSettlementPayments(payments, amount, differenceType = '免零', differenceNote = '', order) {
   if (!Number.isSafeInteger(amount) || amount < 0) throw new BusinessRejection('待收金额无效');
   if (amount === 0) return { payments: [], rounding: 0, differenceType: '', differenceNote: '', needsReview: false };
   if (!Array.isArray(payments) || !payments.length || payments.some(payment => !PAYMENT_METHODS.includes(payment.method) || !Number.isSafeInteger(payment.amount) || payment.amount <= 0)) throw new BusinessRejection('请填写有效的收款方式和金额');
@@ -168,9 +178,9 @@ function validateSettlementPayments(payments, amount, differenceType = '免零',
   if (!rounding) return { payments, rounding: 0, differenceType: '', differenceNote: '', needsReview: false };
   const type = String(differenceType || '免零').trim();
   if (!['免零', '特殊情况'].includes(type)) throw new BusinessRejection('请选择有效的差额处理方式');
-  const note = String(differenceNote || '').trim().slice(0, 200);
-  if (rounding > SMALL_ROUNDING_LIMIT_CENTS && type === '特殊情况' && !note) throw new BusinessRejection('超过10元抹零请填写说明');
-  return { payments, rounding, differenceType: '免零', differenceNote: note, needsReview: rounding > SMALL_ROUNDING_LIMIT_CENTS };
+  const note = typeof differenceNote === 'string' ? differenceNote.trim().slice(0, 200) : '';
+  if (rounding > SMALL_ROUNDING_LIMIT_CENTS && !note) throw new BusinessRejection('超过10元抹零请填写说明');
+  return { payments, rounding, differenceType: '免零', differenceNote: note, needsReview: rounding > roundingApprovalLimit(order.kind, total(order)) };
 }
 
 // —— 命令层：由 rules.js 的 transact 分支委托调用，参数与原分支一致 ——
@@ -243,21 +253,25 @@ function preserveRounding(order) {
   order.roundingHistory ??= [];
   order.roundingHistory.push(structuredClone({ rounding: order.rounding,
     roundingType: order.roundingType, roundingNote: order.roundingNote,
-    roundingReview: order.roundingReview }));
+    roundingReview: order.roundingReview, ...(order.roundingPolicyVersion ? {roundingPolicyVersion:order.roundingPolicyVersion,roundingBasisCents:order.roundingBasisCents} : {}) }));
 }
 export function settleOrder(s, order, data, person, time, execution = { mode: 'demo' }) {
   const identity = paymentExecution(s, 'payment.settle', person, time, execution);
   const context = identity.context;
   ({ person, time } = identity);
   if ((order.giftRequests || []).some(item => item.status === '待确认')) throw new BusinessRejection('还有待确认的赠酒水小吃申请，请先处理');
-  const due = outstanding(order), settlement = validateSettlementPayments(data.payments, due, data.differenceType, data.differenceNote);
+  const due = outstanding(order), settlement = validateSettlementPayments(data.payments, due, data.differenceType, data.differenceNote, order);
   appendPaymentRecords(s, order, settlement.payments, 'settlement', identity);
   preserveRounding(order);
   order.rounding = settlement.rounding;
   order.roundingType = settlement.differenceType;
   order.roundingNote = settlement.differenceNote;
+  delete order.roundingPolicyVersion; delete order.roundingBasisCents;
   order.roundingReview = settlement.needsReview ? { status: '待审核', amount: settlement.rounding, note: settlement.differenceNote, submittedBy: person, submittedById: context ? '' : s.user, ...(context ? { submittedByPrincipalId: context.principalId } : {}), submittedAt: time, approver: '老板', decidedBy: '', decidedAt: '', decisionNote: '' } : null;
   if (settlement.needsReview) return { release: false };
+  if (settlement.rounding > SMALL_ROUNDING_LIMIT_CENTS) {
+    order.roundingPolicyVersion = 'tiered-v1'; order.roundingBasisCents = total(order);
+  }
   order.status = '已结账'; order.closedAt = time;
   return { release: true };
 }
@@ -271,6 +285,7 @@ export function payOrder(s, order, data, person, time, execution = { mode: 'demo
   order.rounding = settlement.rounding;
   order.roundingType = settlement.differenceType;
   order.roundingNote = settlement.differenceNote;
+  delete order.roundingPolicyVersion; delete order.roundingBasisCents;
   order.roundingReview = null; // pay never creates a rounding review.
   order.status = '已结账'; order.closedAt = time;
   return { release: true };

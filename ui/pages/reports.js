@@ -43,7 +43,7 @@ export function staffReportMarkup(staff,selected='all'){
   const line=(label,value)=>`<div class="bill-line"><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
   const current=staff.find(s=>s.key===selected);const options=`<option value="all">全部</option>`+staff.map(s=>`<option value="${esc(s.key)}" ${current===s?'selected':''}>${esc(s.name)}</option>`).join('');
   const dozens=n=>`${Math.floor(n/12)}打${n%12?` ${n%12}支`:''}`;
-  return `<section class="panel"><h2>销售人员归属</h2><label>员工<select id="formal-report-staff">${options}</select></label>${current?`<p>订房按预约场次日期（不含已取消）；增购按归属员工、每12支为1打。</p>${line('订房数量',Object.entries(current.bookings).map(([k,v])=>`${k} ${v}`).join(' · '))}${line('普通啤酒',dozens(current.ordinaryBottles))}${line('高端啤酒',dozens(current.premiumBottles))}${current.unknownBeerQuantity?'<p class="notice">部分商品分类或数量待核对。</p>':''}${line('其他销售额',reportMoney(current.otherSalesCents))}${line('总销售额',reportMoney(current.totalSalesCents))}`:staff.map(s=>line(s.name,reportMoney(s.totalSalesCents))).join('')||'<p>暂无销售</p>'}</section>`;
+  return `<section class="panel"><h2>销售人员归属</h2><label>员工<select id="formal-report-staff">${options}</select></label>${current?`<p>订房按预约场次日期（不含已取消）；增购按归属员工、每12支为1打。</p>${line('订房数量',Object.entries(current.bookings).filter(([k])=>k!=='未知').map(([k,v])=>`${k} ${v}`).join(' · '))}${line('普通啤酒',dozens(current.ordinaryBottles))}${line('高端啤酒',dozens(current.premiumBottles))}${current.unknownBeerQuantity?'<p class="notice">部分商品分类或数量待核对。</p>':''}${line('其他销售额',reportMoney(current.otherSalesCents))}${line('总销售额',reportMoney(current.totalSalesCents))}`:staff.map(s=>line(s.name,reportMoney(s.totalSalesCents))).join('')||'<p>暂无销售</p>'}</section>`;
 }
 function formalReportPage() {
   const formal=ctx.formal;
@@ -63,7 +63,7 @@ function formalReportPage() {
   if(!r)return controls+button+(read.failed?'<p class="notice">报表读取失败，请重新查询。</p>':'<p>正在查询营业报表…</p>');
   const line=(label,amount)=>`<div class="bill-line"><span>${label}</span><b>${amount==null?'待核对':reportMoney(amount)}</b></div>`;
   const details=orderDetailsMarkup(r.exportDetails?.orders??[]);
-  return controls+button+`<p>服务器版本 ${esc(read.result.revision)}</p>${r.complete&&r.exportDetails?.complete?'':'<p class="notice">部分记录待核对，以下金额不是完整结论。</p>'}<section class="panel"><h2>营业额</h2>${line('账单合计',r.totals.total)}${line('商品销售及套餐赠饮',r.totals.sales)}${line('免零',r.totals.rounding)}</section><section class="panel"><h2>资金流水</h2>${line('原收款',r.financialFlows.originalPaymentCents)}${line('退款',r.financialFlows.refundCents)}${line('冲正',r.financialFlows.reversalCents)}${line('净收款变动',r.financialFlows.netReceiptsChangeCents)}</section>${staffReportMarkup(r.staff??[],formal.reportStaff)}<section class="panel"><h2>订单明细</h2>${details||'<p>暂无订单</p>'}</section>`;
+  return controls+button+`${r.complete&&r.exportDetails?.complete?'':'<p class="notice">部分记录待核对，以下金额不是完整结论。</p>'}<section class="panel"><h2>营业额</h2>${line('账单合计',r.totals.total)}${line('商品销售及套餐赠饮',r.totals.sales)}${line('免零',r.totals.rounding)}</section><section class="panel"><h2>资金流水</h2>${line('原收款',r.financialFlows.originalPaymentCents)}${line('退款',r.financialFlows.refundCents)}${line('冲正',r.financialFlows.reversalCents)}${line('净收款变动',r.financialFlows.netReceiptsChangeCents)}</section>${staffReportMarkup(r.staff??[],formal.reportStaff)}<section class="panel"><h2>订单明细</h2>${details||'<p>暂无订单</p>'}</section>`;
 }
 export function exportCurrentReport(){
   if(!ctx.formal||!allowedPermission('report.view')||ctx.page!=='report')throw Error('没有报表权限');

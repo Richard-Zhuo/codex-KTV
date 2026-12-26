@@ -7,10 +7,11 @@ import { PAYMENT_METHODS, total } from '../sales.js';
 import { RESERVATION_SOURCES } from '../rooms.js';
 import { cents, money } from '../shared/money.js';
 import { categoryLabel, saleOptions, sellableProducts } from '../catalog.js';
+import { evidencePhotoFields } from './evidence-photo.js';
 
 function roomIssueEvidenceFields(optional = false) {
   const hint = optional ? '待清洁可不填，故障或维护须提供文字或照片' : '与照片至少提交一项';
-  return `<label>文字说明（${hint}）<textarea name="evidenceText" maxlength="500" rows="3" placeholder="例如：空调无法制冷；维修完成并试机正常"></textarea></label><label>现场照片<input id="room-issue-photo" type="file" accept="image/*"><input id="room-issue-photo-data" type="hidden" name="evidencePhoto"><input id="room-issue-photo-name" type="hidden" name="evidencePhotoName"></label><p id="room-issue-photo-status" class="muted" role="status">选择照片后将自动压缩。${ctx.formalEnabled ? '照片将随业务记录提交服务器。' : '照片仅保存在本机演示数据中。'}</p>`;
+  return `<label>文字说明（${hint}）<textarea name="evidenceText" maxlength="500" rows="3" placeholder="例如：空调无法制冷；维修完成并试机正常"></textarea></label>${evidencePhotoFields('room-issue-photo','现场照片','evidencePhoto','evidencePhotoName')}<p class="muted">${ctx.formalEnabled ? '照片将随业务记录提交服务器。' : '照片仅保存在本机演示数据中。'}</p>`;
 }
 
 function roomIssueEvidenceMarkup(request) {
@@ -24,15 +25,15 @@ function paymentRow(amount=0, selected=PAYMENT_METHODS[0]) {
 }
 
 function paymentFields(amount, allowRounding=false) {
-  const differenceFields=allowRounding?`<label>差额处理（10元内抹零免审批）<textarea name="differenceNote" maxlength="200" placeholder="10元内可不填，超过10元请说明原因"></textarea></label>`:'';
-  return `<p class="notice">请先核实收款码已到账或现金已收到，再登记。此处不会自动扣款。${allowRounding?'超过10元抹零须老板审批。':''}</p><div id="payment-lines">${paymentRow(amount)}</div>${btn('＋ 添加一笔付款','addPayment','','secondary full')}<p id="pay-sum"></p>${differenceFields}<label class="check"><input type="checkbox" required>我已核实以上款项${ctx.formalEnabled?'':'（演示确认）'}</label>`;
+  const differenceFields=allowRounding?`<label>差额处理（10元内抹零免审批）<textarea name="differenceNote" maxlength="200" placeholder="千元内低于10元的抹零可不填，超过10元请说明"></textarea></label>`:'';
+  return `<p class="notice">请先核实收款码已到账或现金已收到，再登记。此处不会自动扣款。</p><div id="payment-lines">${paymentRow(amount)}</div>${btn('＋ 添加一笔付款','addPayment','','secondary full')}<p id="pay-sum"></p>${differenceFields}<label class="check"><input type="checkbox" required>我已核实以上款项${ctx.formalEnabled?'':'（演示确认）'}</label>`;
 }
 
 function bindPaymentSummary(amount, allowRounding=false) {
   const form=ctx.modal.querySelector('form'), output=document.querySelector('#pay-sum');
   if (!output) return;
   const note=form.elements.differenceNote;
-  const update=()=> { try { const expected=typeof amount==='function'?amount():amount, entered=[...form.querySelectorAll('[name="paymentAmount"]')].reduce((sum,input)=>sum+cents(input.value||'0'),0), differenceLabel=expected-entered>1000?'抹零待老板审批':'免零'; if(note)note.required=expected-entered>1000; output.textContent=`已填写 ${money(entered)} · ${entered===expected?'金额一致':entered<expected&&allowRounding?`${differenceLabel} ${money(expected-entered)}`:entered<expected?`还差 ${money(expected-entered)}`:`多填 ${money(entered-expected)}`}`; } catch { output.textContent='请填写有效金额'; } };
+  const update=()=> { try { const expected=typeof amount==='function'?amount():amount, entered=[...form.querySelectorAll('[name="paymentAmount"]')].reduce((sum,input)=>sum+cents(input.value||'0'),0), differenceLabel=expected-entered>1000?'抹零待服务器确认':'免零'; if(note)note.required=expected-entered>1000; output.textContent=`已填写 ${money(entered)} · ${entered===expected?'金额一致':entered<expected&&allowRounding?`${differenceLabel} ${money(expected-entered)}`:entered<expected?`还差 ${money(expected-entered)}`:`多填 ${money(entered-expected)}`}`; } catch { output.textContent='请填写有效金额'; } };
   form.addEventListener('input',update);form.addEventListener('change',update);update();
 }
 
@@ -58,18 +59,22 @@ export function salePriceExplanation(line) {
   return Number.isSafeInteger(line.pricePerSaleUnitCents) ? label + ' · 单价 ' + money(line.pricePerSaleUnitCents) : '历史成交价';
 }
 
-function saleProductLabel(item) {
-  const balance=ctx.state.inventory[item.id];
-  const stock=item.inventoryManaged ? balance?.count===null || balance?.count===undefined ? ' · 未建账' : ` · 库存 ${balance.count} ${item.baseUnit}` : '';
-  return `${item.name}${stock}`;
+function saleProductLabel(item) { return item.name; }
+export function saleSpecChoices(p) {
+  const choices=[...saleFormOptions(p)];
+  if(p.category==='beer'){
+    const rank={dozen:0,half:1,single:2};
+    choices.sort((a,b)=>(rank[a.id]??3)-(rank[b.id]??3));
+  }
+  return choices.map(o=>[o.id,`${p.category==='beer'?({dozen:'整打',half:'半打',single:'单支'}[o.id]??o.name):o.name} · ${money(o.priceCents)}`]);
 }
 
-function saleItemRow(selectedCategory=ctx.category, selectedProduct='', selectedSpec='single', value=1) {
+function saleItemRow(selectedCategory=ctx.category, selectedProduct='', selectedSpec='', value=1) {
   const categories=saleCategories(), uiCategory=categories.some(([id])=>id===selectedCategory)?selectedCategory:categories[0]?.[0];
   const products=sellableProducts(ctx.state.catalog).filter(p=>p.category===uiCategory);
   const productId=products.some(p=>p.id===selectedProduct)?selectedProduct:products[0]?.id;
   const p=productId?product(productId):products[0];
-  const specs=saleFormOptions(p).map(option=>[option.id,`${option.name} · ${money(option.priceCents)}`]);
+  const specs=saleSpecChoices(p);
   const spec=specs.some(([id])=>id===selectedSpec)?selectedSpec:specs[0]?.[0];
   return `<div class="sale-item"><div class="deposit-item-head"><b>商品品项</b>${btn('移除','removeSaleItem','','quiet')}</div><label>类别<select name="saleCategory">${options(categories,uiCategory)}</select></label><label>商品<select name="saleProduct">${options(products.map(item=>[item.id,saleProductLabel(item)]),productId)}</select></label><label>销售规格<select name="saleSpec">${options(specs,spec)}</select></label>${stepper(999,'数量（按所选规格）','saleCount',value)}<p class="sale-line-total muted"></p></div>`;
 }
@@ -86,8 +91,8 @@ function bindSaleForm() {
       const categorySelect=row.querySelector('[name="saleCategory"]'), productSelect=row.querySelector('[name="saleProduct"]'), specSelect=row.querySelector('[name="saleSpec"]');
       const currentProduct=productSelect.value, products=sellableProducts(ctx.state.catalog).filter(p=>p.category===categorySelect.value);
       productSelect.innerHTML=options(products.map(item=>[item.id,saleProductLabel(item)]),currentProduct);
-      const p=product(productSelect.value), currentSpec=specSelect.value, specs=saleFormOptions(p).map(option=>[option.id,`${option.name} · ${money(option.priceCents)}`]);
-      specSelect.innerHTML=options(specs,currentSpec);
+      const p=product(productSelect.value), currentSpec=specSelect.value, specs=saleSpecChoices(p);
+      specSelect.innerHTML=options(specs,(row._previousSaleProduct && row._previousSaleProduct!==p.id)?specs[0]?.[0]:currentSpec); row._previousSaleProduct=p.id;
       const spec=specSelect.value, count=Math.max(1,Number(row.querySelector('[name="saleCount"]').value)||1), option=saleFormOptions(p).find(option=>option.id===spec), price=option?.priceCents || 0;
       amount+=price*count;
       row.querySelector('.sale-line-total').textContent=`本行 ${money(price*count)} · ${p.name} ${option?.name || ''}`;

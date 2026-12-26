@@ -64,7 +64,7 @@ test('营业待办留在员工系统，系统后台不承载日常营业页面',
 
 test('Phase 7 前测：路由分发与入口守卫冻结', () => {
   // 内容分发链完整（rooms→retail→deposits→tasks→manage→expenses→procurement→incidents→report→mine）
-  assert.match(sources, /(?:ctx\.)?page==='rooms'\?roomsPage\(\):(?:ctx\.)?page==='retail'\?retailPage\(\):(?:ctx\.)?page==='deposits'\?depositPage\(\):(?:ctx\.)?page==='tasks'\?taskCenterPage\(\):(?:ctx\.)?page==='manage'\?systemManagementPage\(\):(?:ctx\.)?page==='expenses'\?expensesPage\(\):(?:ctx\.)?page==='procurement'\?procurementPage\(\):(?:ctx\.)?page==='incidents'\?incidentPage\(\):(?:ctx\.)?page==='report'\?reportPage\(\):minePage\(\)/);
+  assert.match(sources, /(?:ctx\.)?page==='rooms'\?roomsPage\(\):(?:ctx\.)?page==='inventory'\?inventoryPage\(\):(?:ctx\.)?page==='deposits'\?depositPage\(\):(?:ctx\.)?page==='tasks'\?taskCenterPage\(\):(?:ctx\.)?page==='manage'\?systemManagementPage\(\):(?:ctx\.)?page==='expenses'\?expensesPage\(\):(?:ctx\.)?page==='procurement'\?procurementPage\(\):(?:ctx\.)?page==='incidents'\?incidentPage\(\):(?:ctx\.)?page==='report'\?reportPage\(\):minePage\(\)/);
   // 入口守卫：admin 只停在 manage；staff 不得进入 manage
   assert.match(sources, /if \((?:ctx\.)?APP_ENTRY === 'admin' && !adminPages\.includes\((?:ctx\.)?page\)\) (?:ctx\.)?page = 'manage'/);
   assert.match(sources, /if \((?:ctx\.)?APP_ENTRY === 'staff' && (?:ctx\.)?page === 'manage'\) (?:ctx\.)?page = 'rooms'/);
@@ -72,7 +72,7 @@ test('Phase 7 前测：路由分发与入口守卫冻结', () => {
   assert.match(sources, /当前身份不能进入系统后台/);
   assert.match(sources, /<a class="entry-link primary" href="\/">返回员工系统<\/a>/);
   // 员工端主导航按权限显示（零售、报表），admin 只有系统
-  assert.match(sources, /\.\.\.\(allowedPermission\('retail\.sale'\)\?\[\['retail','▣','零售'\]\]:\[\]\),\['deposits','▤','存取酒'\],\.\.\.\(allowedPermission\('report\.view'\)\?\[\['report','▤','报表'\]\]:\[\]\),\['mine','○','我的'\]\]/);
+  assert.match(sources, /\[\['rooms','▦','房间'\],\.\.\.\(\['inventory\.opening','inventory\.adjust','inventory\.approve'\]\.some\(allowedPermission\)\?\[\['inventory','▣','库存'\]\]:\[\]\),\['deposits','▤','存取酒'\],\.\.\.\(allowedPermission\('report\.view'\)\?\[\['report','▤','报表'\]\]:\[\]\),\['mine','○','我的'\]\]/);
   // 顶栏连接条与离线提示
   assert.match(sources, /\$\{(?:ctx\.)?APP_ENTRY==='admin'\?'系统管理演示':'本机练习'\}/);
   assert.match(sources, /' · 当前设备离线'/);

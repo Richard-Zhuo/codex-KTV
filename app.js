@@ -1,3 +1,4 @@
+import { retailBillsDialog } from './ui/pages/retail.js';
 import { exportCurrentReport } from './ui/pages/reports.js';
 import { employeeDisplay } from './ui/context.js';
 // 金碧辉煌 KTV · 演示应用入口（Phase 7 重构后）
@@ -8,7 +9,7 @@ import { employeeDisplay } from './ui/context.js';
 import {financialClick,financialSubmit} from './ui/financial.js';
 import { initialState } from './rules.js';
 import { USERS, PERMISSION_DEFINITIONS, effectiveUser, isDemoRoundingOwner } from './shared/identity.js';
-import { PAYMENT_METHODS, collected } from './sales.js';
+import { PAYMENT_METHODS, collected, outstanding } from './sales.js';
 import { photoPending, preparePhoto } from './ui/evidence-photo.js';
 import { ROOM_ISSUE_TYPES } from './rooms.js';
 import { cents, money } from './shared/money.js';
@@ -19,7 +20,7 @@ import { backDialog, closeDialogs, renderDialog, render, persist, toast, openDia
 import { roomIssueEvidenceFields, roomIssueEvidenceMarkup, initialMixRow, saleItemRow, catalogSaleOptionRow, paymentRow, depositItemRow, stepper } from './ui/forms.js';
 import { showRoom, openRoom, openBookingDialog } from './ui/dialogs/rooms.js';
 import { activateRoomCardOnKey } from './ui/pages/rooms.js';
-import { showOrder, giftDialog, saleDialog, otherChargeDialog, exchangeDialog, collectDialog, checkout, creditDialog } from './ui/dialogs/orders.js';
+import { showOrder, giftDialog, saleDialog, otherChargeDialog, exchangeDialog, collectDialog, collectPaymentPayload, checkout, creditDialog } from './ui/dialogs/orders.js';
 import { retailDialog, staffBookingDialog } from './ui/dialogs/retail.js';
 import { openDepositDialog } from './ui/dialogs/deposits.js';
 import { expenseDialog, procurementDialog, incidentDialog, resolveIncidentDialog } from './ui/dialogs/operations.js';
@@ -98,6 +99,7 @@ document.addEventListener('click',async e=>{
       return;
     }
     if(a==='resetEmployeePassword'&&ctx.formal?.workspace?.canResetEmployeePassword){const employees=ctx.formal.workspace.passwordResetEmployees||[];openDialog('重置员工密码',`<label>员工<select name="employeeId" required>${options(employees.map(e=>[e.employeeId,e.displayName]))}</select></label><label>新密码<input name="newPassword" type="password" autocomplete="new-password" required></label><p class="notice">确认后旧密码和原登录会话立即失效。</p>`,'确认重置','resetEmployeePassword');return;}
+    if(a==='nav'&&target.dataset.page==='retail'){if(allowedPermission('retail.sale'))renderDialog(retailBillsDialog);return;}
     if(a==='nav'||a==='home'){ctx.page=a==='home'?ctx.DEFAULT_PAGE:target.dataset.page;render();window.scrollTo(0,0);return;}
     if(a==='goReviewTasks'){ctx.modal.close();if(ctx.APP_ENTRY==='staff'){ctx.page='tasks';render();window.scrollTo(0,0);}else window.location.assign('/?page=tasks');return;}
     if(a==='expenses'){if(!allowedPermission('expense.view'))throw Error('当前身份没有查看支出与报销的权限');ctx.page='expenses';render();window.scrollTo(0,0);return;}
@@ -269,7 +271,7 @@ document.addEventListener('submit',async e=>{
   const photo=f.querySelector('#room-issue-photo, #expense-proof');
   if(photo)photo.disabled=true;
   try{
-    const a=f.dataset.form,d=Object.fromEntries(new FormData(f));
+    const a=f.dataset.form;let d=Object.fromEntries(new FormData(f));
     if(FORMAL && a==='resetEmployeePassword'){if(!ctx.formal.workspace.canResetEmployeePassword)throw Error('没有重置权限');try{await ctx.formal.client.resetEmployeePassword(d.employeeId,d.newPassword);ctx.modal.close();toast('密码已重置，旧会话已退出');}catch{throw Error('未能确认重置结果，请核对后再操作。');}finally{f.elements.newPassword.value='';}return;}
     if(FORMAL && ['financialDraft','financialConfirm'].includes(a)){await financialSubmit(f);return;}
     if(FORMAL && ['identity','clock','reset','setPermissions'].includes(a)) throw Error('正式员工端不支持演示身份或状态操作');
@@ -289,10 +291,18 @@ document.addEventListener('submit',async e=>{
       }
       if(a==='otherCharge')d.amount=cents(d.amount);
       if(a==='procurement')d.amount=cents(d.amount);
-      if(['collect','settle','pay','retailSale'].includes(a)){
+      if(a==='collect'){
+        const order=ctx.state.orders.find(o=>o.id===d.order);
+        d=collectPaymentPayload(order,ctx.state.catalog,d.charge,d.paymentMethod,d.paymentAmount);
+      }
+      if(['settle','pay','retailSale'].includes(a)){
         const data=new FormData(f), methods=data.getAll('paymentMethod'), amounts=data.getAll('paymentAmount');
         d.payments=methods.map((method,index)=>({method,amount:cents(amounts[index]||'0')})).filter(p=>p.amount>0);
-        if(a==='settle') d.differenceType='免零';
+        if(a==='settle') {
+          d.differenceType='免零';
+          const order=ctx.state.orders.find(o=>o.id===d.order);
+          if(order&&outstanding(order)-d.payments.reduce((n,p)=>n+p.amount,0)>1000&&!String(d.differenceNote??'').trim())throw Error('超过10元抹零请填写说明');
+        }
       }
       if(a==='credit'){const canvas=document.querySelector('#signature');if(!canvas.dataset.signed)throw Error('请由经办员工本人在框内手写签字');d.signature=canvas.toDataURL('image/png');}
       if(a==='repay')d.amount=cents(d.amount);if(a==='handover'){d.actual=cents(d.actual);d.drawerCash=cents(d.drawerCash);}

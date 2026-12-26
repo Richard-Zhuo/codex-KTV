@@ -60,9 +60,55 @@ test('资金按钮双列且单权限自然全宽，标题放大，配色和存�
   assert.deepEqual(searchDeposits(deposits,'小明').map(d=>d.id),[1,2]);
   ctx.searchTerm='王小';const html=depositPage();assert.match(html,/手机号或姓名填写一个即可/);assert.match(html,/<label>手机号或姓名<input/);assert.match(html,/placeholder="例如：0318或王生"/);assert.match(html,/王小明/);assert.doesNotMatch(html,/李小明|手机号或顾客姓名/);
   const css=readFileSync(new URL('../style.css',import.meta.url),'utf8');
-  assert.match(css,/\.page-title-row h1\{font-size:clamp\(30px,6vw,38px\)/);
+  assert.match(css,/\.page-title-row h1\{font-size:clamp\(34px,7vw,44px\)/);
   assert.match(css,/\.action-grid\.financial-actions,\.action-grid\.financial-launch-actions\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
   assert.match(css,/\.action-grid\.financial-actions button:last-child,\.action-grid\.financial-launch-actions button:last-child\{grid-column:auto/);
   assert.match(css,/\.action-grid\.financial-actions button:only-child,\.action-grid\.financial-launch-actions button:only-child\{grid-column:1\/-1/);
  }finally{Object.assign(ctx,before);if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;}
+});
+
+test('报表归属隐藏未知及版本，库存第2导航和规格',async()=>{
+ const {saleItemRow,paymentFields}=await import('./forms.js');
+ const {initialState}=await import('../rules.js');
+ const before={...ctx};
+ try{
+  ctx.formalEnabled=false;ctx.formal=null;ctx.state=initialState();
+  const html=saleItemRow('beer','bw');
+  assert.match(html,/value="dozen" selected>整打/);assert.ok(html.indexOf('>整打')<html.indexOf('>半打')&&html.indexOf('>半打')<html.indexOf('>单支'));assert.doesNotMatch(html,/库存 [0-9]|未建账/);
+  assert.match(paymentFields(20000),/请先核实收款码已到账或现金已收到，再登记。/);
+  assert.match(paymentFields(20000,true),/此处不会自动扣款。/);assert.doesNotMatch(paymentFields(20000,true),/超过10元抹零须老板审批/);
+  assert.match(paymentFields(20000,true),/千元内低于10元的抹零可不填，超过10元请说明/);
+  assert.doesNotMatch(staffReportMarkup([{...staff[0],bookings:{...staff[0].bookings,未知:9}}],'0'),/未知/);
+  const shell=readFileSync(new URL('./shell.js',import.meta.url),'utf8'),reports=readFileSync(new URL('./pages/reports.js',import.meta.url),'utf8');
+  assert.match(shell,/\['rooms','房态'\],\['inventory','库存'\]/);assert.doesNotMatch(reports,/<p>服务器版本/);
+ }finally{Object.assign(ctx,before);}
+});
+
+test('收钱单选按服务器顺序、锁定全额，提交真实单笔费用并拒绝其他项和部分金额',async()=>{
+ const {collectFields,collectPaymentPayload}=await import('./dialogs/orders.js');
+ const {initialState,transact}=await import('../rules.js');
+ const {nextCollectCharge}=await import('../sales.js');
+ let s=initialState();s.user='shaoBoss';s.clock='2026-12-26T12:00:00Z';
+ s=transact(s,'open',{room:'V01',beer:'bw'},'10a-open');
+ for(const balance of Object.values(s.inventory))if(balance.count===null)balance.count=1000;
+ s.clock='2026-12-26T13:01:00Z';const id=s.orders[0].id;
+ s=transact(s,'sale',{order:id,items:[{product:'bw',spec:'single',count:1}]},'10a-sale');
+ const order=s.orders[0],charge=nextCollectCharge(order,s.catalog),html=collectFields(order,s.catalog);
+ assert.match(html,/type="radio" name="charge" value="open" disabled/);
+ assert.ok(html.includes(`value="${charge.id}" checked required`));assert.match(html,/21:01 · 增购 · 百威/);
+ assert.match(html,/name="paymentAmount" value="10.00" readonly/);
+ assert.match(html,/请先核实收款码已到账或现金已收到，再登记。/);
+ assert.doesNotMatch(html,/collect-note|收款说明|添加一笔付款|data-collect-charge/);
+ assert.throws(()=>collectPaymentPayload(order,s.catalog,'open','微信','10.00'),/账单已变化/);
+ assert.throws(()=>collectPaymentPayload(order,s.catalog,charge.id,'微信','9.99'),/完整收款金额/);
+ const payload=collectPaymentPayload(order,s.catalog,charge.id,'微信','10.00');
+ assert.deepEqual(payload,{order:id,charge:charge.id,payments:[{method:'微信',amount:1000}]});
+ s=transact(s,'collect',payload,'10a-collect-sale');assert.equal(s.orders[0].payments.at(-1).chargeId,charge.id);
+ const open=nextCollectCharge(s.orders[0],s.catalog),openHtml=collectFields(s.orders[0],s.catalog);
+ assert.match(openHtml,/value="open" checked required/);assert.match(openHtml,/20:00 · 开房费用/);
+ assert.doesNotMatch(openHtml,/百威/);
+ const openPayload=collectPaymentPayload(s.orders[0],s.catalog,'open','现金',(open.remaining/100).toFixed(2));
+ s=transact(s,'collect',openPayload,'10a-collect-open');
+ assert.equal(s.orders[0].payments.at(-1).chargeId,'open');assert.equal(s.orders[0].payments.at(-1).amount,open.remaining);
+ assert.equal(collectFields(s.orders[0],s.catalog),'');assert.equal(s.orders[0].status,'营业中');
 });

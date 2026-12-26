@@ -11,8 +11,8 @@ import { bindPaymentSummary, bindSaleForm, paymentFields, saleItemRow, salePrice
 import { extraLabels, reservationListMarkup } from '../pages/rooms.js';
 import { OTHER_CHARGE_CATEGORIES, bonusAllowance } from '../../rules.js';
 import { canExchange, quote } from '../../rooms.js';
-import { collectableCharges, nextCollectCharge, outstanding, total } from '../../sales.js';
-import { money } from '../../shared/money.js';
+import { collectableCharges, nextCollectCharge, outstanding, total, PAYMENT_METHODS } from '../../sales.js';
+import { cents, money } from '../../shared/money.js';
 import { hasDrinkPurchase, productIdOf, saleOptions, sellableProducts } from '../../catalog.js';
 
 export function saleTime(value){
@@ -42,9 +42,9 @@ function showOrder(id) {
   const otherLines=(o.otherCharges||[]).map(line=>`<div class="bill-line"><span>其他消费 · ${esc(line.category==='其他'?line.item:line.category)}</span><b>${money(line.amountCents ?? line.amount)}</b></div>`).join('');
   const received=(o.payments||[]).reduce((sum,payment)=>sum+payment.amount,0), due=outstanding(o);
   const exchangeable=[...o.drinks,...o.sales.flatMap(line=>line.drinks||[]),...(o.bonusGifts||[]).flatMap(line=>line.drinks||[])].some(line=>line.count&&product(productIdOf(line)).exchangeLevel&&product(productIdOf(line)).exchangeLevel!==4);
-  const actions=o.status==='营业中'?`<div class="action-grid">${allowedPermission('order.sale')?`${btn('＋ 加商品','sale',`data-id="${id}"`,'primary')}${btn('＋ 加其他','otherCharge',`data-id="${id}"`)}`:''}${exchangeable&&allowedPermission('order.exchange')?btn('⇄ 换酒水','exchange',`data-id="${id}"`):''}${allowedPermission('order.gift')?btn('＋ 赠酒水小吃','gift',`data-id="${id}"`):''}${allowedPermission('room.reserve')?btn('预订未来场次','reserveFuture',`data-id="${esc(o.room)}"`):''}${allowedPermission('payment.collect')&&nextCollectCharge(o,ctx.state.catalog)?btn('收钱','collect',`data-id="${id}"`,'primary'):''}${allowedPermission('payment.settle')||allowedPermission('credit.apply')?btn('结账','checkout',`data-id="${id}"`,'primary'):''}</div>`:'';
+  const actions=o.status==='营业中'?`<div class="action-grid">${allowedPermission('order.sale')?`${btn('＋ 加商品','sale',`data-id="${id}"`,'primary')}${btn('＋ 加其他','otherCharge',`data-id="${id}"`)}`:''}${exchangeable&&allowedPermission('order.exchange')?btn('⇄ 换酒水','exchange',`data-id="${id}"`):''}${allowedPermission('order.gift')?btn('＋ 赠酒水小吃','gift',`data-id="${id}"`):''}${o.kind!=='retail'&&allowedPermission('room.reserve')?btn('预订未来场次','reserveFuture',`data-id="${esc(o.room)}"`):''}${allowedPermission('payment.collect')&&nextCollectCharge(o,ctx.state.catalog)?btn('收钱','collect',`data-id="${id}"`,'primary'):''}${allowedPermission('payment.settle')||allowedPermission('credit.apply')?btn('结账','checkout',`data-id="${id}"`,'primary'):''}</div>`:'';
   const openingDetails=o.gift||o.drinks.length?`<div class="bill-line"><span>${o.voucher?'平台券赠饮（已含）':'套餐赠饮（已含）'}</span><b>${money(o.gift)}</b></div><div class="drink-list">${o.drinks.filter(d=>d.count).map(d=>`<p>${d.productNameSnapshot || `历史商品（${productIdOf(d)}）`} <b>${d.count} 支</b></p>`).join('')}${(o.extras||[]).map(d=>`<p>${extraLabels[d.product] || d.productNameSnapshot || `历史配品（${productIdOf(d)}）`} ${d.count} 份 · ${d.served?'已上':'待上'}</p>`).join('')}</div>`:'';
-  openDialog(`${o.room} · 账单`, `<div class="quote"><span>本单总额</span><strong>${money(total(o))}</strong><p>${o.status} · ${date(o.time)} 开房<br>已收 ${money(received)} · 待收 ${money(due)}</p></div>${voucherNotice}${origin}${reservationListMarkup(o.room)}<div class="bill-line"><span>基础包间费</span><b>${money(o.base)}</b></div>${openingDetails}${saleLines}${otherLines}${bonus}${requests}${received?`<div class="bill-line"><span>已登记收款</span><b>${money(received)}</b></div>`:''}<p class="muted">加时费 ¥0 · 按开房时段计价</p>${actions}`);
+  openDialog(`${o.room??'零售'} · 账单`, `<div class="quote"><span>本单总额</span><strong>${money(total(o))}</strong><p>${o.status} · ${date(o.time)} 开房<br>已收 ${money(received)} · 待收 ${money(due)}</p></div>${voucherNotice}${origin}${reservationListMarkup(o.room)}<div class="bill-line"><span>基础包间费</span><b>${money(o.base)}</b></div>${openingDetails}${saleLines}${otherLines}${bonus}${requests}${received?`<div class="bill-line"><span>已登记收款</span><b>${money(received)}</b></div>`:''}<p class="muted">加时费 ¥0 · 按开房时段计价</p>${actions}`);
 }
 
 function giftDialog(id) {
@@ -100,11 +100,30 @@ function exchangeDialog(id) {
   const f=ctx.modal.querySelector('form'); const update=()=> { const item=lines.find(row=>row.key===f.elements.line.value); f.elements.product.innerHTML=options(ctx.state.catalog.products.filter(p=>p.active!==false&&p.sellable&&!p.selectionOnly&&saleOptions(p).length&&canExchange(productIdOf(item.line),p.id,ctx.state.catalog)).map(p=>[p.id,p.name])); f.elements.count.max=item.line.count; f.elements.count.value=1; }; f.elements.line.addEventListener('change',update); update();
 }
 
+export function collectFields(o, catalog) {
+  const charge=nextCollectCharge(o,catalog);
+  if(!charge)return '';
+  const charges=collectableCharges(o,catalog);
+  const lines=charges.map(c=>{
+    const record=c.kind==='open'?o:(c.kind==='sale'?o.sales||[]:o.otherCharges||[]).find(l=>c.id===(c.kind==='sale'?'sale:':'other:')+String(l.batch??l.id));
+    const label=c.label.replace(/^上一笔/,'');
+    const available=c.id===charge.id;
+    return `<label class="collect-charge${available?'':' collect-charge-wait'}"><input type="radio" name="charge" value="${esc(c.id)}" ${available?'checked required':'disabled'}><span>${esc(saleTime(record?.time??record?.createdAt))} · ${esc(label)}${available?'':'<small>按顺序稍后收款</small>'}</span><b>${money(c.remaining)}</b></label>`;
+  }).join('');
+  return `<fieldset class="choice-field"><legend>本次收款（单选）</legend>${lines}</fieldset><p class="notice">先收最近一笔未收费用，再收开房费用。</p><label>付款方式<select name="paymentMethod">${options(PAYMENT_METHODS.map(m=>[m,m]),PAYMENT_METHODS[0])}</select></label><label>本次收款金额（元）<input name="paymentAmount" value="${(charge.remaining/100).toFixed(2)}" readonly></label><p class="notice">请先核实收款码已到账或现金已收到，再登记。此处不会自动扣款。</p><label class="check"><input type="checkbox" required>我已核实以上款项${ctx.formalEnabled?'':'（演示确认）'}</label>`;
+}
+
+export function collectPaymentPayload(order, catalog, chargeId, method, amount) {
+  const charge=order&&nextCollectCharge(order,catalog);
+  if(!charge||chargeId!==charge.id)throw Error('账单已变化，请重新打开收钱页面');
+  if(!PAYMENT_METHODS.includes(method)||cents(amount)!==charge.remaining)throw Error('请核对本笔完整收款金额与渠道');
+  return {order:order.id,charge:charge.id,payments:[{method,amount:charge.remaining}]};
+}
+
 function collectDialog(id) {
-  const o=ctx.state.orders.find(o=>o.id===id), charge=nextCollectCharge(o,ctx.state.catalog);
-  if (!charge) { toast('本单没有待收费用'); return; }
-  openDialog(`${o.room} · 收钱`,`<div class="quote"><span>本次只收</span><strong>${money(charge.remaining)}</strong><p>${esc(charge.label)}</p></div><p class="muted">收钱后房间继续营业。若刚增购酒水，本次只收最近一笔未收的增购；否则收开房费用。</p>${paymentFields(charge.remaining)}`,`确认收到 ${money(charge.remaining)}`,'collect',{order:id,charge:charge.id});
-  bindPaymentSummary(charge.remaining);
+  const o=ctx.state.orders.find(o=>o.id===id), content=o&&collectFields(o,ctx.state.catalog);
+  if(!content){toast('本单没有待收费用');return;}
+  openDialog(`${o.room??'零售'} · 收钱`,content,'确认收款','collect',{order:id});
 }
 
 function checkout(id) {
@@ -113,7 +132,7 @@ function checkout(id) {
   const canReceive=allowedPermission('payment.settle');
   const payment=due?(canReceive?paymentFields(due,true):'<p class="notice">当前身份可申请挂账；实际收款结账请切换有收银员或老板权限的身份。</p>'):'<p class="notice">费用已经通过“收钱”登记完毕。确认结账后，房间转为待清洁。</p>';
   const creditButton=due&&allowedPermission('credit.apply')?btn('客人暂未付款，申请挂账','credit',`data-id="${id}"`,'quiet full'):'';
-  openDialog(`${o.room} · 结账`,`<div class="quote"><span>结账待收</span><strong>${money(due)}</strong><p>本单总额 ${money(total(o))} · 已收 ${money(received)}</p></div>${pending||'<p class="muted">没有未收费用。</p>'}<p class="muted">结账后转待清洁。</p>${payment}${creditButton}`,canReceive?(due?`确认结账并收到 ${money(due)}`:'确认结账，转待清洁'):'',canReceive?'settle':'',{order:id});
+  openDialog(`${o.room??'零售'} · 结账`,`<div class="quote"><span>结账待收</span><strong>${money(due)}</strong><p>本单总额 ${money(total(o))} · 已收 ${money(received)}</p></div>${pending||'<p class="muted">没有未收费用。</p>'}<p class="muted">结账后转待清洁。</p>${payment}${creditButton}`,canReceive?(due?`确认结账并收到 ${money(due)}`:'确认结账，转待清洁'):'',canReceive?'settle':'',{order:id});
   if (canReceive&&due) bindPaymentSummary(due,true);
 }
 

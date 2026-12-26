@@ -6,7 +6,8 @@
 
 - 员工默认选择由 `ui/context.js` 的 `employeeOptions` 生成。参见 `ui/sale-attribution.test.js`、`ui/retail-entry.test.js`。
 - `rooms.js` 的 `markRoomIssue` 处理脏房，参见 `rooms.test.js` 和 `ledger/trusted-clean.test.js`。
-- `app.js` 调用 `ui/evidence-photo.js` 处理两类照片，参见 `ui/evidence-photo.test.js`、`server-static.test.js`。
+- `app.js` 调用 `ui/evidence-photo.js` 处理两类照片；`ui/forms.js` 和 `ui/dialogs/operations.js` 共用其凭证字段、取消及预览控件，参见 `ui/evidence-photo.test.js`、`server-static.test.js`。
+- 单笔收钱界面及提交载荷由 `ui/dialogs/orders.js` 的 `collectFields`、`collectPaymentPayload` 构造，沿用 `sales.js` 的 `nextCollectCharge`／`collectPayment`，参见 `ui/report-polish.test.js`、`ledger/trusted-payments.test.js`。
 
 ## 套餐配品与弹窗返回
 
@@ -505,3 +506,4 @@ Deployment boundary and packaging: [Stage5C](STAGE5C_DEPLOYMENT_RUNTIME.md). Exa
 正式报表导出：`http/report-details.js` 在 `http/query.js` 的 report.view 门禁之后补充只读订单、员工、支出及资金日投影；`ui/pages/reports.js` 负责区间和员工选择；`ui/report-export.js` 生成三表 OpenXML ZIP，并由 `server.js` 静态白名单提供。定向验证见 [开发环境](DEVELOPMENT_ENVIRONMENT.md)。
 
 - 撤单恢复库存：financial-adjustments.js 的撤单事务调用 inventory.js 的 cancellationStockOptions / cancellationStockPlan；rooms.js、rules.js 补齐新开房、赠饮、换购库存流水的订单关联；http/staff-query.js 仅向 order.cancel 权限投影可恢复商品，ui/financial.js 负责确认。测试见 cashout-cancel.test.js、http/financial-staff.test.js、ui/financial.test.js、ui/report-polish.test.js。
+- 阶梯抹零由 sales.js 的 roundingApprovalLimit／validateSettlementPayments／effectiveRoundingCents 及可信原审批规则负责；新免批依据仅追加到订单 JSON；ui/dialogs/admin.js 复用库存页面，ui/pages/retail.js 负责营业日零售弹窗；ui/dialogs/orders.js 的 collectSelection 仅为本地算额。

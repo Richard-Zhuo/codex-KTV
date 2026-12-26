@@ -67,7 +67,7 @@ export function retailReceiptsForBusinessDay(orders, now) {
 }
 
 function retailCard() {
-  if (!allowedPermission('retail.sale') || (ctx.formalEnabled && !allowedPermission('staff.record'))) return '';
+  if (!allowedPermission('retail.sale')) return '';
   const amount=retailReceiptsForBusinessDay(ctx.state.orders,ctx.state.clock);
   const label=amount===null?'待核对':money(amount);
   return `<article class="room-card retail-card" data-action="nav" data-page="retail" role="button" tabindex="0" aria-label="独立零售，本营业日可见收款 ${label}，查看账单" title="本营业日授权可见原收款（未扣退款、冲正）"><span class="room-top"><span>独立</span></span><strong class="room-number">零售</strong><span class="room-bottom"><b>${label}</b><span>查看账单→</span></span></article>`;

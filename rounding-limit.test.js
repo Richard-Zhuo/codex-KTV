@@ -11,7 +11,7 @@ function opened() {
 test('small rounding: 10.01 yuan enters the existing review path', () => {
   const state = opened(), order = state.orders[0];
   const after = transact(state, 'settle', { order: order.id,
-    payments: [{ method: '现金', amount: 15799 }], differenceType: '免零' }, 'rounding-excess');
+    payments: [{ method: '现金', amount: 15799 }], differenceType: '免零', differenceNote:'现场核对' }, 'rounding-excess');
   assert.equal(after.orders[0].rounding, 1001);
   assert.equal(after.orders[0].roundingReview?.status, '待审核');
   assert.equal(after.orders[0].roundingReview?.amount, 1001);
@@ -78,3 +78,5 @@ test('small rounding: a direct waiver does not grant settlement permission', () 
     payments: [{ method: '现金', amount: 15800 }] }, 'no-settle'));
   assert.deepEqual(before, snapshot);
 });
+
+test('独立零售任何应收均保持10元免审上限',async()=>{const {roundingApprovalLimit}=await import('./sales.js');for(const gross of [49900,50000,99900,100000,200000])assert.equal(roundingApprovalLimit('retail',gross),1000);});

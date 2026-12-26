@@ -14,7 +14,7 @@ export async function testRoundingLimit(t, { seed, app, inspect, pool, qualified
       const id = 'rounding-' + difference; await seed(id, prepare);
       const before = await inspect(id), orderId = before.head.state.orders[0].id;
       const command = { operationKey: 'waiver', expectedRevision: 0, action: 'settle',
-        payload: { order: orderId, payments: [{ method: '现金', amount: received }], differenceType: '免零' } };
+        payload: { order: orderId, payments: [{ method: '现金', amount: received }], differenceType: '免零', ...(difference>1000?{differenceNote:'现场核对'}:{}) } };
       const result = await app(id).execute(command); assert.equal(result.status, 'committed');
       const after = await inspect(id), order = after.head.state.orders[0];
       assert.equal(order.rounding, difference);
