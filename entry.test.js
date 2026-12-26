@@ -34,6 +34,14 @@ test('formal employee and admin pages use separate HTTP module entries', () => {
   assert.match(server, /'\/ui\/admin-app\.js': \['ui\/admin-app\.js', 'text\/javascript'\]/);
 });
 
+test('管理入口仅按显式权限链接独立后台，保留原演示入口', () => {
+  const shell = moduleOf('shell.js');
+  assert.match(shell, /grants\.has\('backend\.view'\)\?'<a class="secondary account-name management-entry" href="\/admin\.html">管理入口<\/a>':''/);
+  assert.match(shell, /const canManage = allowedPermission\('backend\.view'\)/);
+  assert.match(shell, /canManage \? '<a class="identity management-entry" href="\/admin">管理入口<\/a>' : ''/);
+  assert.doesNotMatch(shell, /data-page="manage"/);
+});
+
 test('营业待办留在员工系统，系统后台不承载日常营业页面', () => {
   assert.match(sources, /const adminPages = \['manage'\]/);
   assert.doesNotMatch(moduleOf('shell.js'), /\['tasks','✓','待办'\]|\['tasks','待办'\]/);

@@ -160,3 +160,12 @@ test('零售页全宽入口及精简文案，弹窗标题不变更表单行为',
  assert.doesNotMatch(html,/无需开房|库存商品须先完成期初建账|独立零售成交/);
  const f=dialogFixture();retailDialog();assert.match(f.modal.innerHTML,/<h2 id="modal-title">独立零售<\/h2>/);
 }));
+
+test('06:08 零售账单保留新建及成交信息，不提供逐笔资金操作',()=>withContext(()=>{
+ setup(['retail.sale','staff.record','payment.refund','order.cancel']);
+ ctx.state.clock='2026-10-05T22:08:00Z';
+ ctx.state.orders=[{kind:'retail',id:'internal',businessDate:'2026-10-06',createdAt:ctx.state.clock,status:'已结账',sales:[{productNameSnapshot:'百威',saleQuantity:1,amountCents:11800}],payments:[{method:'微信',amount:11800}]}];
+ const html=retailPage();assert.match(html,/本营业日零售账单/);assert.match(html,/百威/);assert.match(html,/新建零售/);
+ assert.doesNotMatch(html,/查看账单|查看订单|退款|撤销订单|data-id="internal"/);
+ const f=dialogFixture();retailDialog();assert.equal(f.modal.open,true);assert.equal(ctx.salePricePlanId,'night-existing-v1');
+}));

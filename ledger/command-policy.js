@@ -125,6 +125,10 @@ export function authorizeCommand({ principal, action, payload = {} }) {
   const permission = actionPermissions[action];
   const allOf = delegated && action !== 'retailSale' ? ['staff.record'] :
     [permission, ...(delegated ? ['staff.record'] : [])].filter(Boolean);
+  if (action === 'open' && payload.offhoursSession !== undefined) {
+    if (!allOf.includes('room.open')) allOf.push('room.open');
+    allOf.push('room.open.offhours');
+  }
   const oneOf = stockActions.has(action) ? ['inventory.opening', 'inventory.adjust'] : [];
   const allowed = allOf.every(grant => principal.permissionIds.includes(grant)) &&
     (!oneOf.length || oneOf.some(grant => principal.permissionIds.includes(grant)));

@@ -42,3 +42,16 @@ test('session date and 06:00 business date are independently computed from trust
  assert.equal(businessDateFor('2026-10-09T05:59:59+08:00',{timeZone}),'2026-10-08');
  assert.equal(businessDateFor('2026-10-09T06:00:00+08:00',{timeZone}),'2026-10-09');
 });
+
+test('offhours sessions use selected real closing time and cannot extend after expiry',async()=>{
+ const {roomOpeningSessionFor,retailBusinessSessionFor}=await import('./business-session.js');
+ const at='2026-10-09T06:08:00+08:00';
+ for(const [selection,end] of [['afternoon','2026-10-09T10:00:00.000Z'],['night','2026-10-09T18:00:00.000Z']]){
+  const s=roomOpeningSessionFor(at,{timeZone,selection});
+  assert.equal(s.targetEndAt,end);assert.ok(countdownFor(s,at).durationMinutes>0);
+  assert.ok(countdownFor(s,'2026-10-09T14:01:00+08:00').durationMinutes>0);
+  assert.throws(()=>countdownFor(s,end));assert.throws(()=>countdownFor({...s,targetEndAt:'2099-01-01T00:00:00Z'},at));
+ }
+ assert.equal(retailBusinessSessionFor(at,{timeZone}).pricePlanId,'night-existing-v1');
+ assert.throws(()=>roomOpeningSessionFor(at,{timeZone,selection:'DAY'}));
+});

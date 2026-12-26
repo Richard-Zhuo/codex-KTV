@@ -12,7 +12,7 @@ const forbiddenFields = new Set([
   'permissions', 'permissionIds', 'capabilities', 'policyAttributes',
   'policyAttributeIds', 'trustedContext', 'actualActorPrincipalId',
   'actor', 'actorId', 'clock', 'dbNow', 'submittedByPrincipalId',
-  'sessionType', 'pricePlanId', 'businessSession', 'targetEndAt', 'targetTime', 'durationMinutes', 'countdownSeconds', 'deviceWorkflowId', 'businessState', 'deviceControl'
+  'sessionType', 'pricePlanId', 'businessSession', 'offhoursOpenedAt', 'targetEndAt', 'targetTime', 'durationMinutes', 'countdownSeconds', 'deviceWorkflowId', 'businessState', 'deviceControl'
 ]);
 
 function rejectAuthorityFields(value, depth = 0) {

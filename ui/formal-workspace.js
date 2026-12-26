@@ -43,6 +43,7 @@ export function stateFromServerSnapshot(snapshot, session) {
     orders: array('orders', 'orders'),
     catalog,
     retailBusinessSession: workspace.retailBusinessSession ?? null,
+    roomOpening: workspace.roomOpening ?? null,
     reservations: array('reservations', 'reservations'),
     deposits: array('deposits', 'deposits'),
     withdrawals: array('deposits', 'withdrawals'),

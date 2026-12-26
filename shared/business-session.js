@@ -1,5 +1,6 @@
 import { slot } from './time.js';
 import { businessDateFor } from './business-day.js';
+import { BusinessRejection } from './business-error.js';
 
 export const SESSION_RULE_VERSION = 'opening-hours-v1';
 export const DAY_PRICE_PLAN = 'day-v1';
@@ -31,8 +32,8 @@ function closingInstant(date, hour, timeZone) {
   return new Date(candidates[0]).toISOString();
 }
 
-// Called only with a server clock by trusted application paths. Closed hours
-// remain closed for room opening; retail retains its existing all-hours policy.
+// Automatic session selection remains unchanged; closed hours return null.
+// Explicit off-hours opening and retail pricing use the separate helpers below.
 export function businessSessionFor(serverNow, { timeZone } = {}) {
   businessDateFor(serverNow, { timeZone }); // validates explicit offset and zone
   const period = slot(serverNow, timeZone);
@@ -46,12 +47,47 @@ export function businessSessionFor(serverNow, { timeZone } = {}) {
       sessionType === 'DAY' ? 18 : 2, timeZone) });
 }
 
+// Off-hours selection is a business input, never an authoritative price or deadline.
+export function openingPeriodFor(serverNow, timeZone, selection) {
+  const period = slot(serverNow, timeZone);
+  if (period !== 'closed') {
+    if (selection !== undefined) throw new BusinessRejection('营业时段已变化，请重新开房');
+    return period;
+  }
+  if (selection === undefined) throw new BusinessRejection('现在仅接受预订，请选择营业时段到店');
+  if (!['afternoon', 'night'].includes(selection)) throw new BusinessRejection('请选择下午场或晚场');
+  return selection === 'afternoon' ? 'day' : 'night';
+}
+
+export function roomOpeningSessionFor(serverNow, { timeZone, selection } = {}) {
+  const period = openingPeriodFor(serverNow, timeZone, selection);
+  const normal = businessSessionFor(serverNow, { timeZone });
+  if (normal) return normal;
+  const sessionDate = dateOf(partsAt(Date.parse(serverNow), timeZone));
+  const sessionType = period === 'day' ? 'DAY' : 'NIGHT';
+  return Object.freeze({ sessionType, sessionDate, timeZone, ruleVersion: SESSION_RULE_VERSION,
+    pricePlanId: sessionType === 'DAY' ? DAY_PRICE_PLAN : EXISTING_PRICE_PLAN,
+    targetEndAt: closingInstant(sessionType === 'DAY' ? sessionDate : shiftDate(sessionDate, 1),
+      sessionType === 'DAY' ? 18 : 2, timeZone), offhoursOpenedAt: serverNow });
+}
+
+export function retailBusinessSessionFor(serverNow, { timeZone } = {}) {
+  return businessSessionFor(serverNow, { timeZone }) ?? Object.freeze({
+    sessionType: 'RETAIL', sessionDate: businessDateFor(serverNow, { timeZone }), timeZone,
+    ruleVersion: SESSION_RULE_VERSION, pricePlanId: EXISTING_PRICE_PLAN });
+}
+
 export function countdownFor(session, serverNow) {
   if (!session || !['DAY', 'NIGHT'].includes(session.sessionType)) throw TypeError('A formal session is required');
-  const expected = businessSessionFor(serverNow, { timeZone: session.timeZone });
+  businessDateFor(serverNow, { timeZone: session.timeZone });
+  const expected = session.offhoursOpenedAt === undefined ? businessSessionFor(serverNow, { timeZone: session.timeZone }) :
+    roomOpeningSessionFor(session.offhoursOpenedAt, { timeZone: session.timeZone, selection: session.sessionType === 'DAY' ? 'afternoon' : 'night' });
   if (!expected || expected.sessionType !== session.sessionType ||
       expected.sessionDate !== session.sessionDate || expected.targetEndAt !== session.targetEndAt ||
-      expected.ruleVersion !== session.ruleVersion) throw TypeError('Session has ended or does not match the server clock');
+      expected.ruleVersion !== session.ruleVersion || expected.offhoursOpenedAt !== session.offhoursOpenedAt ||
+      session.offhoursOpenedAt !== undefined && expected.pricePlanId !== session.pricePlanId ||
+      Date.parse(serverNow) >= Date.parse(expected.targetEndAt) ||
+      session.offhoursOpenedAt !== undefined && Date.parse(serverNow) < Date.parse(session.offhoursOpenedAt)) throw TypeError('Session has ended or does not match the server clock');
   return Object.freeze({ targetEndAt: expected.targetEndAt,
     durationMinutes: Math.ceil((Date.parse(expected.targetEndAt) - Date.parse(serverNow)) / 60000) });
 }

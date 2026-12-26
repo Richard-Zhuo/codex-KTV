@@ -40,7 +40,7 @@ function header(session) {
     : ''}</header>`;
 }
 function loginPage(error) {
-  return `${header(null)}<main><section class="panel staff-auth"><h1>员工登录</h1><p class="muted">使用门店正式账号及密码</p>${errorNotice(error)}<form id="staff-login"><label>账号<input name="loginIdentifier" autocomplete="username" required maxlength="191"></label><label>密码<input name="password" type="password" autocomplete="current-password" required></label><button class="primary full" type="submit">登录并读取门店状态</button></form><button type="button" class="secondary full forgot-password" data-action="forgotPassword" aria-controls="forgot-password-hint" aria-expanded="false">忘记密码</button><p id="forgot-password-hint" class="notice forgot-password-hint" role="status" hidden>忘记密码请联系卓老板重置</p></section></main>`;
+  return `${header(null)}<main><section class="panel staff-auth"><h1>员工登录</h1><p class="muted">使用门店正式账号及密码</p>${errorNotice(error)}<form id="staff-login"><label>账号<input name="loginIdentifier" autocomplete="username" required maxlength="191"></label><label>密码<input name="password" type="password" autocomplete="current-password" required></label><button class="primary full" type="submit">登录并读取门店状态</button></form><button type="button" class="secondary full forgot-password" data-action="forgotPassword" aria-controls="forgot-password-hint" aria-expanded="false">忘记密码</button><p id="forgot-password-hint" class="notice forgot-password-hint" role="status" hidden>忘记密码请联系管理员重置</p></section></main>`;
 }
 function statusPage(model, title, detail) {
   return `${header(model.session)}<main><section class="panel staff-auth"><h1>${title}</h1><p class="muted">${detail}</p>${errorNotice(model.error)}<button class="secondary full" data-action="formalRefresh">重新连接</button></section></main>`;

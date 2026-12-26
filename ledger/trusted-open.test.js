@@ -145,3 +145,22 @@ for(const [time,date]of [['2026-10-15T21:59:59.000000Z','2026-10-15'],['2026-10-
   await unchanged(f,1);
  });
 }
+
+test('06:08 offhours opening needs explicit grants and a legal selection; quote and stock match selected package',async()=>{
+ const clock='2026-10-05T22:08:00.000000Z', permissions=['room.open','staff.record','room.open.offhours'];
+ for(const [selection,period,normal] of [['afternoon','day','2026-10-06T14:00:00+08:00'],['night','night','2026-10-06T20:00:00+08:00']]){
+  const f=fixture({clock,permissions});
+  assert.equal((await f.app.execute(cmd(selection,0,{offhoursSession:selection}),f.credential)).status,'committed');
+  const h=await f.memory.read(),o=h.state.orders.at(-1),q=quote(f.state.rooms[0].type,normal,'bw','',f.state.catalog,'Asia/Shanghai');
+  assert.equal(o.period,period);assert.equal(total(o),q.total);assert.equal(o.packageId,q.packageId);
+  assert.equal(o.businessDate,'2026-10-06');assert.equal(h.state.inventory.bw.count,100-q.bottles);
+  assert.equal(o.businessSession.pricePlanId,period==='day'?'day-v1':'night-existing-v1');
+ }
+ for(const offhoursSession of [undefined,'DAY','',null,{}]){
+  const f=fixture({clock,permissions});assert.equal((await f.app.execute(cmd('bad',0,offhoursSession===undefined?{}:{offhoursSession}),f.credential)).status,'business-rejected');await unchanged(f,1);
+ }
+ for(const grants of [['room.open','staff.record'],['room.open.offhours','staff.record']]){
+  const f=fixture({clock,permissions:grants});await assert.rejects(f.app.execute(cmd('forged',0,{offhoursSession:'night',permissions,role:'老板'}),f.credential),e=>e.reason==='missing-permission');await unchanged(f);
+ }
+ const f=fixture({permissions});assert.equal((await f.app.execute(cmd('normal-override',0,{offhoursSession:'afternoon'}),f.credential)).status,'business-rejected');await unchanged(f,1);
+});

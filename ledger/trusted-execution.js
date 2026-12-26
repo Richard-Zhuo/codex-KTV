@@ -43,7 +43,10 @@ export async function revalidateCommandSession(transaction, credential) {
 export function authorizeTrustedExecution(context, request) {
   assertTrustedExecutionContext(context);
   if (!enabled.has(request.action)) throw new AuthorizationDenied('trusted-action-not-enabled');
-  if (request.action === 'open') { requireTrustedPermission(context, 'room.open'); requireTrustedPermission(context, 'staff.record'); }
+  if (request.action === 'open') {
+    requireTrustedPermission(context, 'room.open'); requireTrustedPermission(context, 'staff.record');
+    if (request.payload.offhoursSession !== undefined) requireTrustedPermission(context, 'room.open.offhours');
+  }
   const policy = authorizeCommand({ principal: context.principal, action: request.action, payload: EMPLOYEE_ATTRIBUTED_ACTIONS.includes(request.action) ? employeePolicyPayload(request.payload) : request.payload });
   if (!policy.allowed) throw new AuthorizationDenied(policy.reason);
   return policy;

@@ -55,3 +55,24 @@ test('开房、预订、房间增购和客诉使用账号关联员工，缺少�
   state.actorEmployee=null;
   assert.match(employeeOptions('',true),/请选择处理负责人/);
 });
+
+test('06:08 仅显式授权可自选场次，并即时更新实际套餐报价',async()=>{
+ const oldWindow=globalThis.window,oldDocument=globalThis.document;
+ globalThis.window??={addEventListener(){}};
+ const {ctx}=await import('./context.js'),{openRoom}=await import('./dialogs/rooms.js'),{initialState}=await import('../rules.js'),{quote}=await import('../rooms.js'),{money}=await import('../shared/money.js');
+ const saved={...ctx};
+ try{
+  const state=initialState(), zone='Asia/Shanghai';state.clock='2026-10-05T22:08:00Z';state.roomOpening={period:'CLOSED',canSelectOffhours:true};
+  const fields={hidden:false},submit={},box={},selection={value:'afternoon'},beer={value:'bw'},listeners={};
+  const form={elements:{offhoursSession:selection,beer},querySelector:s=>s==='#opening-night-fields'?fields:submit,addEventListener:(type,cb)=>{listeners[type]=cb;}};
+  const modal={open:false,showModal(){this.open=true;},querySelector:()=>form};
+  globalThis.document={querySelector:s=>s==='#quote-box'?box:null};
+  const session={principalId:'actor',permissionIds:['room.open','room.open.offhours','staff.record']};
+  Object.assign(ctx,{state,formalEnabled:true,modal,formal:{session,workspace:{businessTimeZone:zone}}});
+  openRoom('V01');assert.match(modal.innerHTML,/name="offhoursSession" required/);assert.match(modal.innerHTML,/下午场/);assert.match(modal.innerHTML,/晚场/);
+  assert.equal(fields.hidden,true);assert.equal(submit.textContent,'确认开房 · '+money(quote(state.rooms[0].type,state.clock,'bw','',state.catalog,zone,'afternoon').total));
+  selection.value='night';listeners.change();assert.equal(fields.hidden,false);assert.equal(submit.textContent,'确认开房 · '+money(quote(state.rooms[0].type,state.clock,'bw','',state.catalog,zone,'night').total));
+  session.permissionIds=['room.open','staff.record'];modal.open=false;
+  openRoom('V01');assert.match(modal.innerHTML,/非营业时段，只接受预订/);assert.doesNotMatch(modal.innerHTML,/name="offhoursSession"/);
+ }finally{Object.assign(ctx,saved);if(oldWindow===undefined)delete globalThis.window;else globalThis.window=oldWindow;if(oldDocument===undefined)delete globalThis.document;else globalThis.document=oldDocument;}
+});

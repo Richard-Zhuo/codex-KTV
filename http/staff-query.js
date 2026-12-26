@@ -3,7 +3,7 @@ import { authorizeReviewCommand, createTrustedReviewFacts } from '../ledger/comm
 import { BusinessRejection } from '../shared/business-error.js';
 import { mergeCatalog } from '../catalog.js';
 import { cancellationStockOptions } from '../inventory.js';
-import { businessSessionFor } from '../shared/business-session.js';
+import { businessSessionFor, retailBusinessSessionFor } from '../shared/business-session.js';
 import { assertTrustedExecutionContext } from '../shared/identity.js';
 
 const readRooms = ['room.open', 'room.reserve', 'room.clean', 'room.issue',
@@ -280,7 +280,13 @@ export function projectEmployeeWorkspace(state, context, {
     item => order(item, context, grants));
   if (sections.catalog) {
     workspace.catalog = catalog(mergeCatalog(state.catalog));
-    if (businessTimeZone) workspace.retailBusinessSession = businessSessionFor(serverNow, { timeZone: businessTimeZone });
+    if (businessTimeZone) {
+      workspace.retailBusinessSession = retailBusinessSessionFor(serverNow, { timeZone: businessTimeZone });
+      if (grants.has('room.open')) workspace.roomOpening = {
+        period: businessSessionFor(serverNow, { timeZone: businessTimeZone })?.sessionType ?? 'CLOSED',
+        canSelectOffhours: grants.has('room.open.offhours')
+      };
+    }
   }
   if (sections.stock) {
     workspace.inventory = stock(state.inventory);

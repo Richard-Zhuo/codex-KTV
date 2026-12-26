@@ -198,6 +198,15 @@ test('K05: new trusted retail order without configured store time zone fails wit
  await noEffects(f);assert.equal(f.executions(),0);
 });
 
+test('06:08 独立零售沿用基准价格、真实营业日及扣库',async()=>{
+ const f=fixture('retailSale',{clock:'2026-10-05T22:08:00.000000Z'});
+ const request=salesCommand('retailSale',employeeId,'offhours',0,{items:[{product:'bw',spec:'dozen',count:1}],payments:[{method:'现金',amount:11800}]});
+ assert.equal((await f.app.execute(request,f.credential)).status,'committed');
+ const h=await f.memory.read(),o=soldOrder(h.state,'retailSale');
+ assert.equal(o.businessDate,'2026-10-06');assert.equal(o.businessSession.pricePlanId,'night-existing-v1');
+ assert.equal(o.sales[0].amountCents,11800);assert.equal(h.state.inventory.bw.count,88);
+});
+
 for(const action of ['sale','retailSale']) test('Stage 4A '+action+': DAY price is server resolved, snapshotted and replayed unchanged',async()=>{
  const { businessSessionFor }=await import('../shared/business-session.js');
  const clock='2026-10-08T07:00:00.000000Z';

@@ -24,7 +24,19 @@ test('正式页面默认今天，只有自选展开日期，且无分类区',()=
 });
 test('顶栏和忘记密码仍是可访问的明确入口，不开放注册',()=>{
  const css=readFileSync(new URL('../style.css',import.meta.url),'utf8'),staff=readFileSync(new URL('./staff-app.js',import.meta.url),'utf8');
- assert.match(css,/body\[data-app-entry="staff"\] \.topbar\{flex-wrap:nowrap/);assert.match(css,/\.account-name\{[^}]*border-radius:12px/);assert.match(staff,/data-action="forgotPassword" aria-controls="forgot-password-hint" aria-expanded="false"/);assert.match(staff,/忘记密码请联系卓老板重置/);assert.match(staff,/setAttribute\('aria-expanded','true'\)/);assert.doesNotMatch(staff,/data-action="register"/);
+ assert.match(css,/body\[data-app-entry="staff"\] \.topbar\{flex-wrap:nowrap/);assert.match(css,/\.account-name\{[^}]*border-radius:12px/);assert.match(staff,/data-action="forgotPassword" aria-controls="forgot-password-hint" aria-expanded="false"/);assert.match(staff,/忘记密码请联系管理员重置/);assert.match(staff,/setAttribute\('aria-expanded','true'\)/);assert.doesNotMatch(staff,/data-action="register"/);
+});
+
+test('窄屏管理入口与员工卡共享样式，保留完整品牌和单行右侧按钮',()=>{
+ const css=readFileSync(new URL('../style.css',import.meta.url),'utf8');
+ assert.match(css,/\.account-name\{[^}]*border-radius:12px[^}]*white-space:nowrap[^}]*text-overflow:ellipsis/);
+ assert.match(css,/\.management-entry\{flex-shrink:0\}/);
+ const narrow=css.slice(css.lastIndexOf('@media(max-width:420px)'));
+ assert.match(narrow,/\.formal-brand\{[^}]*font-size:21px[^}]*min-width:max-content/);
+ assert.match(narrow,/\.formal-brand \.brand-mark\{width:34px;height:34px/);
+ assert.match(narrow,/\.formal-header-actions\{flex:1 1 auto;min-width:0;max-width:none\}/);
+ assert.match(narrow,/\.header-account\{gap:4px\}/);
+ assert.match(narrow,/\.account-name\{padding:6px 7px;font-size:16px;min-height:40px\}/);
 });
 
 test('结账明细北京时间、库存四区及账号菜单',async()=>{

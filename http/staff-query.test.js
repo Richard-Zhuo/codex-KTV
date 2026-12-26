@@ -157,3 +157,13 @@ test('staff snapshot preserves charge batches for grouped sales and other charge
  assert.deepEqual(collectableCharges(view.orders[0]),collectableCharges(o));
  assert.equal(nextCollectCharge(view.orders[0]).remaining,3000);
 });
+
+test('06:08 projection uses explicit grants for offhours opening and retail baseline',()=>{
+ const source=state(),options={businessTimeZone:'Asia/Shanghai',serverNow:'2026-10-05T22:08:00Z'};
+ for(const [grants,expected] of [[['room.open','room.open.offhours'],true],[['room.open'],false]]){
+  const view=projectEmployeeWorkspace(source,context(grants),options);
+  assert.deepEqual(view.roomOpening,{period:'CLOSED',canSelectOffhours:expected});
+ }
+ const retail=projectEmployeeWorkspace(source,context(['retail.sale']),options);
+ assert.equal(retail.retailBusinessSession.pricePlanId,'night-existing-v1');assert.equal(retail.roomOpening,undefined);
+});

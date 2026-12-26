@@ -22,6 +22,15 @@ test('formal action list denies unknown and every demo-only mutation', () => {
   assert.equal(authorizeCommand({ principal: actor, action: 'newAction' }).reason, 'unknown-action');
 });
 
+test('offhours opening selection requires both explicit grants even with employee attribution',()=>{
+ const payload={offhoursSession:'night',creditedEmployeeId:'employee',permissions:['room.open','room.open.offhours']};
+ for(const grants of [['staff.record','room.open'],['staff.record','room.open.offhours']]){
+  const decision=authorizeCommand({principal:principal('actor',grants),action:'open',payload});
+  assert.equal(decision.allowed,false);
+ }
+ assert.equal(authorizeCommand({principal:principal('actor',['staff.record','room.open','room.open.offhours']),action:'open',payload}).allowed,true);
+});
+
 test('principal is explicit trusted input, not a JSON body or an administrator role', () => {
   assert.throws(() => authorizeCommand({
     principal: { id: 'synthetic-actor', permissionIds: ['payment.settle'] },

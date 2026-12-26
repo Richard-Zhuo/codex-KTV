@@ -23,6 +23,7 @@ export const PERMISSION_DEFINITIONS = [
   { id: 'catalog.manage', label: '维护商品、套餐与当前价格', group: '系统管理', roles: ['管理员'] },
   { id: 'staff.record', label: '代员工登记订房与增购', group: '营业补录', roles: ['管理员', '老板', '店长', '财务'] },
   { id: 'room.open', label: '开房', group: '房间与订单', roles: ['开单员', '老板'] },
+  { id: 'room.open.offhours', label: '非营业时段开房', group: '房间与订单', roles: ['老板', '店长'] },
   { id: 'room.reserve', label: '预订与取消预订', group: '房间与订单', roles: ['开单员', '老板'] },
   { id: 'room.clean', label: '完成清洁', group: '房间与订单', roles: ['服务员', '老板'] },
   { id: 'room.issue', label: '标记故障/脏房及提交恢复申请', group: '房间与订单', roles: ['管理员', '老板', '店长'] },

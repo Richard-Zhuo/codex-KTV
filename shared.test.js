@@ -70,16 +70,17 @@ test('身份基线：7 个在用身份 + 3 个 legacy 身份与别名映射不�
   assert.deepEqual(USERS.meiJiao.roles, ['开单员']);
 });
 
-test('permission contract: legacy grants plus six explicit financial grants, no default role grants', () => {
+test('permission contract: legacy grants plus six explicit financial grants and offhours opening', () => {
   assert.equal(new Set(PERMISSION_IDS).size, PERMISSION_DEFINITIONS.length);
   const financial=['order.cancel','cash.out','payment.reverse','payment.refund','financial.direct','financial.approve'];
   assert.deepEqual(PERMISSION_IDS.filter(id=>financial.includes(id)).sort(),[...financial].sort());
-  assert.equal(PERMISSION_IDS.filter(id=>!financial.includes(id)).length,39);
+  assert.equal(PERMISSION_IDS.filter(id=>!financial.includes(id)).length,40);
   for(const id of financial)assert.deepEqual(PERMISSION_DEFINITIONS.find(p=>p.id===id).roles,[]);
   assert.deepEqual(PERMISSION_ROLES, ['老板', '店长', '财务', '采购', '开单员', '服务员', '收银员', '库管']);
   const byId = Object.fromEntries(PERMISSION_DEFINITIONS.map(p => [p.id, p]));
   // Phase 2 明确不得改变的四个语义点
   assert.deepEqual(byId['review.self'].roles, ['管理员']);
+  assert.deepEqual(byId['room.open.offhours'].roles, ['老板', '店长']);
   assert.deepEqual(byId['backend.view'].roles, ['管理员', '老板', '店长', '财务', '采购', '库管']);
   assert.deepEqual(byId['rounding.approve'].roles, ['店长', '老板']);
   assert.deepEqual(byId['expense.approve'].roles, ['老板']);

@@ -56,11 +56,12 @@ test('formal employee entry renders server snapshot without reading demo busines
     });
     let commandCalls = 0;
     let snapshotRevision = 7;
+    let sessionPermissions = ['room.clean'];
     const commandRequests = [];
     globalThis.fetch = async (path, options) => {
       if (path === '/api/v1/auth/session') return reply(200, {
         session: { principalId: 'server-principal',
-          permissionIds: ['room.clean'] },
+          permissionIds: sessionPermissions },
         csrfToken: 'csrf-synthetic'
       });
       if (path === '/api/v1/auth/logout') return reply(200, {});
@@ -91,6 +92,7 @@ test('formal employee entry renders server snapshot without reading demo busines
     }
     assert.match(app.innerHTML, / · 版本 7/);
     assert.match(app.innerHTML, /员工姓名待核对/);
+    assert.doesNotMatch(app.innerHTML, /管理入口|href="\/admin\.html"/);
     assert.doesNotMatch(app.innerHTML, /server-p/);
     assert.match(app.innerHTML, /V01/);
     assert.match(app.innerHTML, /上一笔操作结果待确认/);
@@ -127,6 +129,16 @@ test('formal employee entry renders server snapshot without reading demo busines
     navigator.onLine = true;
     render();
     assert.match(app.innerHTML, /class="brand-online"/);
+    // The same principal is granted and then loses backend.view by the server.
+    // The employee route is not switched to an in-page admin view.
+    sessionPermissions = ['room.clean', 'backend.view'];
+    await ctx.formal.state.reconnect();
+    assert.match(app.innerHTML, /<div class="header-account"><a class="secondary account-name management-entry" href="\/admin\.html">管理入口<\/a><details class="account-menu">/);
+    assert.match(app.innerHTML, / · 版本 8/);
+    assert.match(app.innerHTML, /V01/);
+    sessionPermissions = ['room.clean'];
+    await ctx.formal.state.reconnect();
+    assert.doesNotMatch(app.innerHTML, /管理入口|href="\/admin\.html"/);
     const { roomIssueEvidenceFields } = await import('./forms.js');
     const formalPhotoFields = roomIssueEvidenceFields();
     assert.match(formalPhotoFields, /id="room-issue-photo" type="file" accept="image\/\*"/);
@@ -178,6 +190,23 @@ test('formal employee entry renders server snapshot without reading demo busines
     assert.ok(sessionStorage.getItem(PENDING_COMMAND_KEY));
     await assert.rejects(commit('clean', { room: 'V01' }),
       /Formal session unavailable/);
+
+    // Demo retains its own route; the visible link follows the configured
+    // capability of the same demo identity, not its name or title.
+    const { initialState } = await import('../rules.js');
+    const savedContext = { ...ctx };
+    try {
+      Object.assign(ctx, { state: initialState(), formalEnabled: false, formal: null,
+        APP_ENTRY: 'staff', page: 'rooms', persistence: null });
+      ctx.state.user = 'zhuBoss';
+      ctx.state.capabilities.zhuBoss = ['room.open'];
+      render();
+      assert.doesNotMatch(app.innerHTML, /管理入口|href="\/admin"/);
+      ctx.state.capabilities.zhuBoss.push('backend.view');
+      render();
+      assert.match(app.innerHTML, /<a class="identity management-entry" href="\/admin">管理入口<\/a><button class="identity"/);
+      assert.doesNotMatch(app.innerHTML, /href="\/admin\.html"/);
+    } finally { Object.assign(ctx, savedContext); }
 
   } finally {
     if (testCtx) {

@@ -1,6 +1,6 @@
 import { orderPaymentCredit, creditRepaymentRemaining } from './financial-adjustments.js';
 import { pricedSaleOptions } from './catalog-pricing.js';
-import { businessSessionFor, EXISTING_PRICE_PLAN } from './shared/business-session.js';
+import { retailBusinessSessionFor, EXISTING_PRICE_PLAN } from './shared/business-session.js';
 // 销售领域：房间增购与独立零售共用成交管道、收款、结账（抹零）、挂账与回款。
 // Phase 4 自 rules.js 迁出：prepareSaleRows／appendSaleRows／validatePayments／
 // validateSettlementPayments 基础函数，sale／retailSale／collect／settle+pay／
@@ -195,7 +195,7 @@ export function submitRetailSale(s, data, person, operator, time, execution = { 
   ({ person, operator, time } = identity);
   const businessDay = execution.mode === 'trusted' ? execution.context.orderBusinessDay : null;
   if (execution.mode === 'trusted' && (!businessDay || typeof businessDay !== 'object' || !Object.isFrozen(businessDay))) throw TypeError('缺少可信开单营业日快照');
-  const businessSession = execution.mode === 'trusted' ? businessSessionFor(time, { timeZone: businessDay.businessTimeZone }) : null;
+  const businessSession = execution.mode === 'trusted' ? retailBusinessSessionFor(time, { timeZone: businessDay.businessTimeZone }) : null;
   const rows = prepareSaleRows(s, data, businessSession);
   const amount = rows.reduce((sum, row) => sum + row.amountCents, 0);
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new BusinessRejection('成交金额无效');

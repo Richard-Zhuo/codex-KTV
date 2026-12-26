@@ -1,4 +1,4 @@
-import { businessSessionFor } from './shared/business-session.js';
+import { openingPeriodFor, roomOpeningSessionFor } from './shared/business-session.js';
 // 房间领域：房态流转、开房/释放/清洁、预约与房间异常审核。
 // Phase 5 自 rules.js 迁出：quote／canExchange／platformVoucher／reservationTarget／
 // reservationReminder／reservationActiveAt 查询，open／reserve／cancelReservation／
@@ -35,8 +35,8 @@ export function platformVoucher(source, amount) {
   const provider = String(source || '').trim();
   return PLATFORM_OPENING_SOURCES.includes(provider) ? { provider, status: '待验券', covered: 0, referenceValueCents: amount, interface: 'platform-voucher-scan' } : null;
 }
-export function quote(type, time, beer = 'bw', openSource = '', catalog = DEFAULT_CATALOG, timeZone) {
-  const period = slot(time, timeZone); if (period === 'closed') throw new BusinessRejection('现在仅接受预订，请选择营业时段到店');
+export function quote(type, time, beer = 'bw', openSource = '', catalog = DEFAULT_CATALOG, timeZone, offhoursSession) {
+  const period = openingPeriodFor(time, timeZone, offhoursSession);
   assertCatalogPackagePrices(catalog);
   const packageItem = roomPackage(catalog, type, period);
   if (period === 'day') {
@@ -117,12 +117,17 @@ export function openRoom(s, room, data, person, operator, time, execution = { mo
     delegated = { id: context.creditedEmployeeId };
     attribution = { actualActorPrincipalId: context.principalId, creditedEmployeeId: context.creditedEmployeeId,
       creditedEmployeeNameSnapshot: context.creditedEmployeeNameSnapshot, ...context.orderBusinessDay,
-      businessSession: businessSessionFor(context.dbNow, { timeZone: context.orderBusinessDay.businessTimeZone }),
       ...(context.voucherRedemption ? { voucherRedemptionId: context.voucherRedemption.redemptionId } : {}) };
   } else if (execution?.mode === 'demo') {
     delegated = delegatedEmployee(s, data);
     if (delegated) person = delegated.name; else need(s, ['开单员','老板'], 'room.open');
   } else throw TypeError('开房执行模式无效');
+  const timeZone = context?.orderBusinessDay.businessTimeZone;
+  if (slot(time, timeZone) === 'closed' && data.offhoursSession !== undefined) {
+    if (context) requireTrustedPermission(context, 'room.open.offhours');
+    else { need(s, [], 'room.open'); need(s, [], 'room.open.offhours'); }
+  }
+  if (context) attribution.businessSession = roomOpeningSessionFor(time, { timeZone, selection: data.offhoursSession });
   if (!room || !['空闲','待清洁','已预订'].includes(room.status)) throw new BusinessRejection('房间已在使用');
   if (pendingRoomIssueReview(s, room.id)) throw new BusinessRejection('房间恢复申请正在审核，暂不能开房');
   if (room.status === '待清洁' && !data.acceptDirty) throw new BusinessRejection('请先确认房间可以接待客人');
@@ -136,7 +141,7 @@ export function openRoom(s, room, data, person, operator, time, execution = { mo
   } else if (PLATFORM_OPENING_SOURCES.includes(openSource) || data.voucherRedemptionId !== undefined) {
     throw new BusinessRejection('平台券须先完成服务端可信核销，不能按待验券开房');
   }
-  const q = quote(room.type, time, data.beer, '', s.catalog, context?.orderBusinessDay.businessTimeZone);
+  const q = quote(room.type, time, data.beer, '', s.catalog, timeZone, data.offhoursSession);
   if (proof) {
     if (!proof.allowedPackageIds.includes(q.packageId)) throw new BusinessRejection('已核销券不能覆盖当前套餐');
     q.voucher = { provider: openSource, status: 'REDEEMED', covered: q.total,
