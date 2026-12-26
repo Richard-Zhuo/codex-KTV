@@ -2,14 +2,15 @@ import { pricedSaleOptions } from '../catalog-pricing.js';
 // 通用表单件：步进器、付款行、预订字段、销售行、存酒行、目录规格行、房间异常凭证（Phase 7 自 app.js 迁入）。
 // 唯一机械转换：模块级可变状态（state/category/controlSequence/modal）→ ctx.*；函数体逐字保留。
 
-import { btn, ctx, depositChoices, esc, initialMixChoices, options, product } from './context.js';
+import { btn, employeeOptions, ctx, depositChoices, esc, initialMixChoices, options, product } from './context.js';
 import { PAYMENT_METHODS, total } from '../sales.js';
 import { RESERVATION_SOURCES } from '../rooms.js';
 import { cents, money } from '../shared/money.js';
 import { categoryLabel, saleOptions, sellableProducts } from '../catalog.js';
 
-function roomIssueEvidenceFields() {
-  return `<label>文字说明（与照片至少提交一项）<textarea name="evidenceText" maxlength="500" rows="3" placeholder="例如：空调无法制冷；维修完成并试机正常"></textarea></label><label>现场照片（与文字至少提交一项）<input id="room-issue-photo" type="file" accept="image/*"><input id="room-issue-photo-data" type="hidden" name="evidencePhoto"><input id="room-issue-photo-name" type="hidden" name="evidencePhotoName"></label><p id="room-issue-photo-status" class="muted">支持单张图片，不超过 500KB；${ctx.formalEnabled ? '照片将随业务记录提交服务器。' : '照片仅保存在本机演示数据中。'}</p>`;
+function roomIssueEvidenceFields(optional = false) {
+  const hint = optional ? '待清洁可不填，故障或维护须提供文字或照片' : '与照片至少提交一项';
+  return `<label>文字说明（${hint}）<textarea name="evidenceText" maxlength="500" rows="3" placeholder="例如：空调无法制冷；维修完成并试机正常"></textarea></label><label>现场照片<input id="room-issue-photo" type="file" accept="image/*"><input id="room-issue-photo-data" type="hidden" name="evidencePhoto"><input id="room-issue-photo-name" type="hidden" name="evidencePhotoName"></label><p id="room-issue-photo-status" class="muted" role="status">选择照片后将自动压缩。${ctx.formalEnabled ? '照片将随业务记录提交服务器。' : '照片仅保存在本机演示数据中。'}</p>`;
 }
 
 function roomIssueEvidenceMarkup(request) {
@@ -36,7 +37,7 @@ function bindPaymentSummary(amount, allowRounding=false) {
   form.addEventListener('input',update);form.addEventListener('change',update);update();
 }
 
-function bookingFields() { const hour=new Date(ctx.state.clock).getHours(), day=hour>=20?'1':'0', session=hour<14?'afternoon':'night'; return `<div class="field-pair"><label>哪一天<select name="dayChoice">${options([['0','今天'],['1','明天'],['2','后天'],['custom','第几天后']],day)}</select></label><label id="custom-day-field" hidden>第几天后<input type="number" name="customDays" inputmode="numeric" min="3" max="30" value="3"></label></div><label>预订时段<select name="session">${options([['afternoon','下午场（14:00—18:00）'],['night','夜间场（20:00—次日02:00）']],session)}</select></label><fieldset class="choice-field"><legend>预订方式</legend><div class="radio-grid">${RESERVATION_SOURCES.map(source=>`<label class="radio-option"><input type="radio" name="source" value="${source}" ${source==='手机'?'checked':''}><span>${source}</span></label>`).join('')}</div></fieldset><p class="muted">可提前预定；下午场为14:00到18:00，夜间场为20:00到次日2:00。</p><p class="muted">到预订场次仍未开房，系统每隔1小时提醒预订人员。</p><label>备注（选填）<input name="note" maxlength="100" placeholder="例如：王生/130****0000，晚上8点到"></label>`; }
+function bookingFields(includeEmployee = false) { const hour=new Date(ctx.state.clock).getHours(), day=hour>=20?'1':'0', session=hour<14?'afternoon':'night'; return `${includeEmployee && ctx.formal ? '<label>归属员工<select name="creditedEmployeeId" required>' + employeeOptions() + '</select></label>' : ''}<div class="field-pair"><label>哪一天<select name="dayChoice">${options([['0','今天'],['1','明天'],['2','后天'],['custom','第几天后']],day)}</select></label><label id="custom-day-field" hidden>第几天后<input type="number" name="customDays" inputmode="numeric" min="3" max="30" value="3"></label></div><label>预订时段<select name="session">${options([['afternoon','下午场（14:00—18:00）'],['night','夜间场（20:00—次日02:00）']],session)}</select></label><fieldset class="choice-field"><legend>预订方式</legend><div class="radio-grid">${RESERVATION_SOURCES.map(source=>`<label class="radio-option"><input type="radio" name="source" value="${source}" ${source==='手机'?'checked':''}><span>${source}</span></label>`).join('')}</div></fieldset><p class="muted">可提前预定；下午场为14:00到18:00，夜间场为20:00到次日2:00。</p><p class="muted">到预订场次仍未开房，系统每隔1小时提醒预订人员。</p><label>备注（选填）<input name="note" maxlength="100" placeholder="例如：王生/130****0000，晚上8点到"></label>`; }
 
 function setupBookingFields() {
   const f = ctx.modal.querySelector('form');

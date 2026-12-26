@@ -70,9 +70,23 @@ const initialMixChoices = () => ctx.state.catalog.products.filter(p => p.active 
 
 const roomOptions = () => options(ctx.state.rooms.map(r=>[r.id,`${r.id} · ${r.type}`]));
 
-const employeeOptions = (selected = '') => ctx.formal ?
-  options(ctx.state.employees.map(employee => [employee.employeeId, employee.displayName]), selected) :
-  options(Object.entries(USERS).filter(([id, user]) => !user.legacy && id !== 'administrator').map(([id, user]) => [id, `${user.name} · ${user.title || '岗位说明未设置'}`]), selected);
+function employeeOptions(selected = '', assignee = false) {
+  if (!ctx.formal) return options(Object.entries(USERS)
+    .filter(([id, user]) => !user.legacy && id !== 'administrator')
+    .map(([id, user]) => [id, user.name + ' · ' + (user.title || '岗位说明未设置')]), selected);
+  const actor = ctx.state.actorEmployee;
+  const roster = ctx.state.employees || [];
+  const grants = ctx.formal.session?.permissionIds;
+  const canChoose = grants?.includes(assignee ? 'incident.create' : 'staff.record');
+  const active = roster.filter(e => e.enabled !== false && e.employeeId);
+  if (!roster.length && actor?.employeeId && actor.enabled !== false) active.push(actor);
+  const current = actor?.enabled === false ? '' : actor?.employeeId;
+  const choices = active.filter(e => canChoose || e.employeeId === current);
+  const valid = choices.some(e => e.employeeId === current);
+  const prompt = assignee ? '请选择处理负责人' : '请选择归属员工';
+  return (valid ? '' : '<option value="">' + prompt + '</option>') +
+    options(choices.map(e => [e.employeeId, e.displayName]), valid ? current : '');
+}
 
 const contactText = record => [record?.name, record?.phone].filter(Boolean).join(' · ') || '未留联系人';
 

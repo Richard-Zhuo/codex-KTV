@@ -722,3 +722,20 @@ test('storage customer name/phone/identity remain business inputs, including nam
     assert.equal(state.deposits[0].productNameSnapshot, null, 'unknown retired-product history is not filled from catalog');
   }
 });
+
+test('可信脏房标记复用房态权限，禁止伪造操作者，重放只记一次',async()=>{
+  const setup=s=>{s.rooms[0].status='空闲';};
+  const command=request('dirty',0,{room:'V01',issueType:'待清洁',submittedByPrincipalId:'fake'},'markRoomIssue');
+  const unprivileged=issueFixture('markRoomIssue',{setup,permissions:['room.clean']});
+  await assert.rejects(unprivileged.app.execute(command,unprivileged.credential),denied);
+  assert.equal((await unprivileged.memory.read()).revision,0);
+  const f=issueFixture('markRoomIssue',{setup});
+  await f.app.execute(command,f.credential);
+  await f.app.execute(command,f.credential);
+  const head=await f.memory.read();
+  assert.equal(head.revision,1);
+  assert.equal(head.state.rooms[0].status,'待清洁');
+  assert.equal(head.state.roomIssueReviews.length,1);
+  assert.equal(head.state.roomIssueReviews[0].submittedByPrincipalId,f.auth.principalId);
+  assert.equal(head.state.roomIssueReviews[0].submittedAt,dbNow);
+});

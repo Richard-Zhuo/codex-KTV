@@ -47,7 +47,7 @@ async function servedModuleGraph(pagePath, entry, required = []) {
 
 test('staff page and its JavaScript module graph are served by server.js', async () => {
   await servedModuleGraph('/', '/ui/staff-app.js',
-    ['/ui/pending-command-journal.js', '/sales.js', '/rules.js', '/financial-adjustments.js']);
+    ['/ui/evidence-photo.js', '/ui/pending-command-journal.js', '/sales.js', '/rules.js', '/financial-adjustments.js']);
 });
 
 test('formal admin page and its JavaScript module graph are served without demo entry', async () => {

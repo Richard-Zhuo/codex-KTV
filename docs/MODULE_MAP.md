@@ -1,3 +1,9 @@
+## 手机端房态和凭证
+
+- 员工默认选择由 `ui/context.js` 的 `employeeOptions` 生成。参见 `ui/sale-attribution.test.js`、`ui/retail-entry.test.js`。
+- `rooms.js` 的 `markRoomIssue` 处理脏房，参见 `rooms.test.js` 和 `ledger/trusted-clean.test.js`。
+- `app.js` 调用 `ui/evidence-photo.js` 处理两类照片，参见 `ui/evidence-photo.test.js`、`server-static.test.js`。
+
 ## 套餐配品与弹窗返回
 
 - 组合扣库由 `inventory.js` 的 `consumeNuts` 处理，入口为开房、销售和赠送。参见 `nuts-combo.test.js` 与 `ledger/trusted-gift.test.js`。

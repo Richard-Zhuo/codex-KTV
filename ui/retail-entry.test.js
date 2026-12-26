@@ -113,3 +113,19 @@ test('demo retail keeps its existing employee choice and demo confirmation', () 
   assert.doesNotMatch(f.modal.innerHTML, /creditedEmployeeId/);
   assert.match(roomsPage(), /data-action="startRetail"/);
 }));
+
+test('正式零售默认选中当前员工，可代录且只列在职员工',()=>withContext(()=>{
+  setup();
+  ctx.state.employees.push({employeeId:'20000000-0000-4000-8000-000000000002',displayName:'当前员工'},
+    {employeeId:'30000000-0000-4000-8000-000000000003',displayName:'停用员工',enabled:false});
+  ctx.state.actorEmployee=ctx.state.employees[1];
+  const f=dialogFixture();
+  retailDialog();
+  assert.match(f.modal.innerHTML,/value="20000000-0000-4000-8000-000000000002" selected>当前员工/);
+  assert.ok(f.modal.innerHTML.includes(employeeId));
+  assert.doesNotMatch(f.modal.innerHTML,/请选择归属员工|停用员工/);
+  ctx.state.actorEmployee=ctx.state.employees[2];
+  retailDialog();
+  assert.match(f.modal.innerHTML,/请选择归属员工/);
+  assert.doesNotMatch(f.modal.innerHTML,/停用员工/);
+}));

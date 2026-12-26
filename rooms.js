@@ -16,7 +16,7 @@ import { USERS, effectiveUser, requireTrustedPermission, assertTrustedExecutionC
 export const RESERVATION_SOURCES = ['线下', '手机', '座机', '美团', '抖音'];
 export const OPENING_SOURCES = ['', '美团', '抖音'];
 export const PLATFORM_OPENING_SOURCES = ['美团', '抖音'];
-export const ROOM_ISSUE_TYPES = ['故障', '维护中'];
+export const ROOM_ISSUE_TYPES = ['故障', '维护中', '待清洁'];
 
 function productSnapshot(catalog, id, baseQuantity, extra = {}) {
   const p = product(id, catalog);
@@ -82,7 +82,7 @@ function roomIssueEvidence(data) {
   const evidencePhoto = String(data.evidencePhoto || '').trim();
   const evidencePhotoName = String(data.evidencePhotoName || '').trim().slice(0, 120);
   if (!evidenceText && !evidencePhoto) throw new BusinessRejection('请提交照片或文字说明供审核');
-  if (evidencePhoto && (!evidencePhoto.startsWith('data:image/') || evidencePhoto.length > 700000)) throw new BusinessRejection('审核照片格式无效或超过500KB');
+  if (evidencePhoto && (!evidencePhoto.startsWith('data:image/') || evidencePhoto.length > 700000)) throw new BusinessRejection('审核照片格式无效或过大');
   return { evidenceText, evidencePhoto, evidencePhotoName };
 }
 function pendingRoomIssueReview(s, roomId) { return (s.roomIssueReviews ||= []).find(request => request.room === roomId && request.status === '待审核'); }
@@ -225,7 +225,18 @@ export function markRoomIssue(s, room, data, person, time, execution = { mode: '
   if (!['空闲', '待清洁'].includes(room.status)) throw new BusinessRejection('营业中的房间不能直接标记为故障或维护中');
   if (pendingRoomIssueReview(s, room.id)) throw new BusinessRejection('该房间已有恢复申请待审核');
   const issueType = String(data.issueType || '').trim();
-  if (!ROOM_ISSUE_TYPES.includes(issueType)) throw new BusinessRejection('请选择故障或维护中状态');
+  if (issueType === '待清洁') {
+    if (room.status !== '空闲' || room.order) throw new BusinessRejection('仅空闲房间可标记为待清洁');
+    const evidence = String(data.evidenceText || '').trim() || data.evidencePhoto
+      ? roomIssueEvidence(data) : { evidenceText: '', evidencePhoto: '', evidencePhotoName: '' };
+    room.status = '待清洁';
+    s.roomIssueReviews.push({ id: ++s.serial, room: room.id, change: '标记脏房',
+      fromStatus: '空闲', requestedStatus: '待清洁', issueType, ...evidence,
+      status: '无需审核', ...submission, decidedBy: '', decidedAt: submission.submittedAt,
+      decisionNote: '标记后立即生效，完成清洁后恢复空闲' });
+    return;
+  }
+  if (!ROOM_ISSUE_TYPES.includes(issueType)) throw new BusinessRejection('请选择故障、维护中或待清洁');
   const evidence = roomIssueEvidence(data);
   const fromStatus = room.status;
   room.status = '故障/维护中';

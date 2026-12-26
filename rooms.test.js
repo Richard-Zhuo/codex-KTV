@@ -26,7 +26,7 @@ test('前测·房态矩阵：故障标记立即生效、证据必填、恢复走
   // 证据必填：文字与照片都没有
   assert.throws(() => apply(s, 'markRoomIssue', { room: 'V01', issueType: '故障' }), /请提交照片或文字说明/);
   // 无效异常类型
-  assert.throws(() => apply(s, 'markRoomIssue', { room: 'V01', issueType: '漏水', evidenceText: 'x' }), /请选择故障或维护中状态/);
+  assert.throws(() => apply(s, 'markRoomIssue', { room: 'V01', issueType: '漏水', evidenceText: 'x' }), /请选择故障、维护中或待清洁/);
   // 空闲房标记立即生效，记录“无需审核”
   s = apply(s, 'markRoomIssue', { room: 'V01', issueType: '维护中', evidenceText: '空调滤网更换' });
   assert.equal(room(s, 'V01').status, '故障/维护中');
@@ -179,4 +179,34 @@ test('后测·release 房态协调：结账/挂账释放房间、驳回挂账不
   let untouched = structuredClone(s);
   roomsRelease(s, s.orders[0]);
   assert.deepEqual(s, untouched);
+});
+
+test('标记故障/脏房：空闲转待清洁，清洁和确认带脏开房沿用原路径',()=>{
+  let s=initialState();
+  s.clock=at('20');
+  const data={room:'V01',issueType:'待清洁'};
+  s.user='meiJiao';
+  assert.throws(()=>apply(s,'markRoomIssue',data),/权限/);
+  s.user='shaoBoss';
+  const dirty=apply(s,'markRoomIssue',data);
+  assert.equal(room(dirty,'V01').status,'待清洁');
+  assert.equal(dirty.roomIssueReviews.at(-1).requestedStatus,'待清洁');
+  assert.equal(dirty.roomIssueReviews.at(-1).status,'无需审核');
+  assert.throws(()=>apply(dirty,'markRoomIssue',data),/仅空闲/);
+  assert.throws(()=>apply(dirty,'clearRoomIssue',{room:'V01',evidenceText:'已清洁'}),/变化/);
+  assert.throws(()=>apply(dirty,'open',{room:'V01',beer:'bw'}),/先确认/);
+  const opened=apply(dirty,'open',{room:'V01',beer:'bw',acceptDirty:true});
+  assert.equal(room(opened,'V01').status,'营业中');
+  assert.throws(()=>apply(opened,'markRoomIssue',data),/营业中/);
+  assert.equal(room(apply(dirty,'clean',{room:'V01'}),'V01').status,'空闲');
+  for (const issueType of ['故障','维护中']) {
+    assert.throws(()=>apply(s,'markRoomIssue',{...data,issueType}),/照片或文字/);
+    const marked=apply(s,'markRoomIssue',{...data,issueType,evidenceText:'现场核实'});
+    assert.equal(room(marked,'V01').issueType,issueType);
+    assert.throws(()=>apply(marked,'markRoomIssue',data));
+    assert.throws(()=>apply(marked,'clean',{room:'V01'}));
+    const pending=apply(marked,'clearRoomIssue',{room:'V01',evidenceText:'已处理'});
+    assert.equal(room(pending,'V01').status,'故障/维护中');
+    assert.equal(pending.roomIssueReviews.at(-1).status,'待审核');
+  }
 });

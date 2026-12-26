@@ -100,7 +100,7 @@ test('Phase 7 前测：提交事件数据整形与防重入冻结', () => {
   // 防重入：busy 守卫 + 提交按钮禁用 + finally 恢复
   assert.match(submitBody, /if\(!f\.dataset\.form\|\|(?:ctx\.)?busy\)return;/);
   assert.match(submitBody, /(?:ctx\.)?busy=true;const submit=f\.querySelector\('\[type=submit\]'\);if\(submit\)submit\.disabled=true;/);
-  assert.match(submitBody, /finally\{(?:ctx\.)?busy=false;if\(submit\)submit\.disabled=false;\}/);
+  assert.match(submitBody, /finally\{(?:ctx\.)?busy=false;if\(submit\)submit\.disabled=false;if\(photo\)photo\.disabled=false;\}/);
   assert.match(submitBody, /if\(message && f\.isConnected\)message\.textContent=error\.message/);
   // 搜索表单分支
   assert.match(submitBody, /if\(f\.id==='search'\)\{(?:ctx\.)?searchTerm=String\(new FormData\(f\)\.get\('query'\)\|\|''\)\.trim\(\);render\(\);return;\}/);
@@ -148,10 +148,10 @@ test('Phase 7 前测：change/window 监听与外观联动冻结', () => {
   assert.match(changeBody, /const saved=window\.ktvAppearance\.setPreference\(e\.target\.value\)/);
   assert.match(changeBody, /if\(e\.target\.id==='permission-target'\)/);
   assert.match(changeBody, /if\(summary\) summary\.textContent=permissionSummary\(user\)\.join\('、'\) \|\| '当前没有可用操作'/);
-  assert.match(changeBody, /if\(e\.target\.id==='expense-proof'\)/);
-  assert.match(changeBody, /if\(e\.target\.id==='room-issue-photo'\)/);
-  assert.match(changeBody, /toast\('图片需为有效图片且不超过 500KB'\)/);
-  assert.match(changeBody, /toast\('图片读取失败，请重新选择'\)/);
+  assert.ok(changeBody.includes("if(e.target.id==='expense-proof'||e.target.id==='room-issue-photo')"));
+  assert.ok(changeBody.includes('preparePhoto(e.target)'));
+  assert.doesNotMatch(changeBody, /500\s*\*\s*1024/);
+  assert.ok(sources.includes('if(photoPending(f))return;'));
   // window 监听：在线状态重渲染 + 跨标签页同步
   assert.match(sources, /window\.addEventListener\('online',\(\)=>\{if\(!FORMAL \|\| ctx\.formal\)render\(\);\}\);/);
   assert.match(sources, /window\.addEventListener\('offline',\(\)=>\{if\(!FORMAL \|\| ctx\.formal\)render\(\);\}\);/);
@@ -183,7 +183,7 @@ test('Phase 7 前测：权限错误与提示文案冻结', () => {
     '这条客诉／异常已经不存在', '当前没有营业中的账单', '当前没有可标记异常的房间',
     '该身份不能调整', '该商品不存在', '该消耗品不存在', '套餐不存在',
     '请选择有效时间', '请填写有效金额',
-    '图片需为有效图片且不超过 500KB', '图片读取失败，请重新选择',
+    '正在处理照片…', '照片处理失败，请重新拍照或选择有效的图片。',
     '图片正在读取，请稍后再保存', '现场照片正在读取，请稍后再提交',
     '房间异常状态已经变化', '该房间恢复申请已经处理',
     '故障标记无需审核，只有恢复为空房需要审核', '这笔报销不在待审批状态',

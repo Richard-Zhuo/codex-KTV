@@ -7,6 +7,7 @@ import {financialClick,financialSubmit} from './ui/financial.js';
 import { initialState } from './rules.js';
 import { USERS, PERMISSION_DEFINITIONS, effectiveUser } from './shared/identity.js';
 import { PAYMENT_METHODS, collected } from './sales.js';
+import { photoPending, preparePhoto } from './ui/evidence-photo.js';
 import { ROOM_ISSUE_TYPES } from './rooms.js';
 import { cents, money } from './shared/money.js';
 import { saleOptions } from './catalog.js';
@@ -61,24 +62,8 @@ document.addEventListener('change',e=>{
     if(summary) summary.textContent=permissionSummary(user).join('、') || '当前没有可用操作';
     return;
   }
-  if(e.target.id==='expense-proof'){
-    const input=e.target, file=input.files?.[0], dataInput=document.querySelector('#expense-proof-data'), nameInput=document.querySelector('#expense-proof-name'), status=document.querySelector('#expense-proof-status');
-    if(!file){ if(dataInput)dataInput.value=''; if(nameInput)nameInput.value=''; if(status)status.textContent='支持图片凭证，单张不超过 500KB。'; return; }
-    if(!file.type.startsWith('image/') || file.size>500*1024){ input.value=''; if(dataInput)dataInput.value=''; if(nameInput)nameInput.value=''; if(status)status.textContent=''; toast('图片需为有效图片且不超过 500KB'); return; }
-    const reader=new FileReader();
-    reader.onload=()=>{ if(dataInput)dataInput.value=String(reader.result || ''); if(nameInput)nameInput.value=file.name; if(status)status.textContent=`已选择图片：${file.name}`; };
-    reader.onerror=()=>{ input.value=''; if(dataInput)dataInput.value=''; if(nameInput)nameInput.value=''; if(status)status.textContent=''; toast('图片读取失败，请重新选择'); };
-    reader.readAsDataURL(file);
-    return;
-  }
-  if(e.target.id==='room-issue-photo'){
-    const input=e.target, file=input.files?.[0], dataInput=document.querySelector('#room-issue-photo-data'), nameInput=document.querySelector('#room-issue-photo-name'), status=document.querySelector('#room-issue-photo-status');
-    if(!file){ if(dataInput)dataInput.value=''; if(nameInput)nameInput.value=''; if(status)status.textContent=`支持单张图片，不超过 500KB；${FORMAL?'照片将随业务记录提交服务器。':'照片仅保存在本机演示数据中。'}`; return; }
-    if(!file.type.startsWith('image/') || file.size>500*1024){ input.value=''; if(dataInput)dataInput.value=''; if(nameInput)nameInput.value=''; if(status)status.textContent=''; toast('图片需为有效图片且不超过 500KB'); return; }
-    const reader=new FileReader();
-    reader.onload=()=>{ if(dataInput)dataInput.value=String(reader.result || ''); if(nameInput)nameInput.value=file.name; if(status)status.textContent=`已选择现场照片：${file.name}`; };
-    reader.onerror=()=>{ input.value=''; if(dataInput)dataInput.value=''; if(nameInput)nameInput.value=''; if(status)status.textContent=''; toast('图片读取失败，请重新选择'); };
-    reader.readAsDataURL(file);
+  if(e.target.id==='expense-proof'||e.target.id==='room-issue-photo'){
+    if(!ctx.busy) void preparePhoto(e.target);
   }
 });
 document.addEventListener('keydown', activateRoomCardOnKey);
@@ -151,7 +136,7 @@ document.addEventListener('click',async e=>{
       if(!allowedPermission('room.issue'))throw Error('当前身份没有标记房间异常的权限');
       const availableRooms=ctx.state.rooms.filter(room=>['空闲','待清洁'].includes(room.status)&&!pendingRoomIssueReview(room.id));
       if(!availableRooms.length){toast('当前没有可标记异常的房间');return;}
-      openDialog('标记房间故障/维护',`<p class="notice">提交照片或文字后立即生效，无需审核；房间会暂停开房和预订并保留操作记录。</p><label>房号<select name="room">${options(availableRooms.map(room=>[room.id,`${room.id} · ${room.type}${room.status==='待清洁'?' · 待清洁':''}`]),availableRooms[0].id)}</select></label><label>异常状态<select name="issueType">${options(ROOM_ISSUE_TYPES.map(type=>[type,type]),ROOM_ISSUE_TYPES[0])}</select></label>${roomIssueEvidenceFields()}`,'确认标记并立即生效','markRoomIssue');
+      openDialog('标记故障/脏房',`<p class="notice">故障或维护中需留证，恢复空房须审批。仅空闲房可标记待清洁，完成清洁后恢复空闲。</p><label>房号<select name="room">${options(availableRooms.map(room=>[room.id,`${room.id} · ${room.type}${room.status==='待清洁'?' · 待清洁':''}`]),availableRooms[0].id)}</select></label><label>房间状态<select name="issueType">${options(ROOM_ISSUE_TYPES.map(type=>[type,type]),ROOM_ISSUE_TYPES[0])}</select></label>${roomIssueEvidenceFields(true)}`,'确认标记并立即生效','markRoomIssue');
     }
     else if(a==='requestRoomRecovery'){
       const room=ctx.state.rooms.find(item=>item.id===id);
@@ -266,6 +251,7 @@ document.addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target;
   if(f.id==='search'){ctx.searchTerm=String(new FormData(f).get('query')||'').trim();render();return;}
   if(!f.dataset.form||ctx.busy)return;
+  if(photoPending(f))return;
   if(FORMAL && (!ctx.formal?.state.isWritable() ||
       ctx.formal.flow.getStatus().phase !== 'idle' || ctx.formal.renderFailed)) {
     const message=f.querySelector('.form-error');
@@ -273,6 +259,8 @@ document.addEventListener('submit',async e=>{
     return;
   }
   ctx.busy=true;const submit=f.querySelector('[type=submit]');if(submit)submit.disabled=true;
+  const photo=f.querySelector('#room-issue-photo, #expense-proof');
+  if(photo)photo.disabled=true;
   try{
     const a=f.dataset.form,d=Object.fromEntries(new FormData(f));
     if(FORMAL && ['financialDraft','financialConfirm'].includes(a)){await financialSubmit(f);return;}
@@ -326,7 +314,7 @@ document.addEventListener('submit',async e=>{
       await commit(a,d,f.dataset.key);
     }
   }catch(error){const message=f.querySelector('.form-error');if(message && f.isConnected)message.textContent=error.message;}
-  finally{ctx.busy=false;if(submit)submit.disabled=false;}
+  finally{ctx.busy=false;if(submit)submit.disabled=false;if(photo)photo.disabled=false;}
 });
 window.addEventListener('online',()=>{if(!FORMAL || ctx.formal)render();});window.addEventListener('offline',()=>{if(!FORMAL || ctx.formal)render();});
 window.addEventListener('storage',e=>{if(!FORMAL && e.key===DEMO_STATE_KEY){try{ctx.state=ctx.persistence.loadExternal(e.newValue);ctx.storageProblem=ctx.persistence.recoveryRecord()?.problem||'';ctx.modal.close();render();if(!ctx.persistence.isWriteBlocked())toast('另一标签页更新了演示，请重新操作');}catch{toast('当前记录已停写，请先核对原文');}}});
