@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const previousWindow=globalThis.window;globalThis.window??={addEventListener(){}};
-const {buildFinancialIntent,financialStatus}=await import('./financial.js');
+const {buildFinancialIntent,financialStatus,paymentLabel,recoveryFields}=await import('./financial.js');
 if(previousWindow===undefined)delete globalThis.window;
 const source=()=>({capabilities:{refundPayment:{allowed:true,mode:'REQUEST'},reversePayment:{allowed:true,mode:'REQUEST'},cashOut:{allowed:true,mode:'DIRECT'},cancelOrder:{allowed:true,mode:'DIRECT'}},
  payments:[{paymentId:'payment-a',orderId:'order-a',amount:12345,method:'\u73b0\u91d1',occurredAt:'2026-10-19T12:00:00Z'}],orders:[{id:'order-a',room:'V01'}],requests:[]});
@@ -31,8 +31,8 @@ test('C3-B UI: direct cashOut and cancellation require explicit manual confirmat
  assert.equal(cash.payload.amountCents,2001);assert.equal(cash.actual,true);assert.match(cash.confirmation,/\u5df2\u5b9e\u9645/);
  const f=source();f.orders[0].status='\u5df2\u7ed3\u6e05';
  const cancel=buildFinancialIntent(f,'cancelOrder',{order:'order-a',reason:'Ask server to validate'});
- assert.deepEqual(cancel.payload,{order:'order-a',reason:'Ask server to validate'});assert.equal(cancel.actual,true);
- assert.match(cancel.confirmation,/\u4e0d\u81ea\u52a8\u6062\u590d\u5e93\u5b58/);
+ assert.deepEqual(cancel.payload,{order:'order-a',reason:'Ask server to validate',restoreMode:'none'});assert.equal(cancel.actual,true);
+ assert.match(cancel.confirmation,/恢复库存/);
 });
 test('C3-B UI: approved request execution submits only trusted reference and actual refund acknowledgement',()=>{
  const f=source();f.requests=[{requestId:'request-a',orderId:'order-a',kind:'REFUND',amount:1234,reason:'Approved return',canExecute:true}];
@@ -54,4 +54,16 @@ test('C3-B UI: approval acknowledgement authorizes a request without claiming ex
  const i=buildFinancialIntent(f,'approveFinancialAdjustment',{requestId:'request-a'});
  assert.equal(i.actual,false);assert.match(i.confirmation,/\u6279\u51c6\u4e0d\u4ee3\u8868\u8d44\u91d1\u5df2\u7ecf\u6267\u884c/);
  assert.deepEqual(i.payload,{requestId:'request-a'});
+});
+
+test('退款冲正付款标签按北京时间，房号或零售，不展示内部编号',()=>{
+ const f=source(),p={...f.payments[0],amount:23600,method:'微信',occurredAt:'2026-12-26T13:18:00Z'};
+ assert.equal(paymentLabel(f,p),'12/26 V01 · ¥236 微信 · 21:18');
+ assert.equal(paymentLabel({orders:[]},{...p,orderId:'internal-uuid',room:null}),'12/26 零售 · ¥236 微信 · 21:18');
+});
+test('恢复库存下拉和部分恢复数据仅按服务器上限',()=>{
+ const f=source();f.orders[0].recovery={allAllowed:true,partialAllowed:true,items:[{productId:'bw',name:'百威',unit:'支',quantity:3}]};
+ const html=recoveryFields(f.orders[0]);assert.match(html,/不恢复库存/);assert.match(html,/恢复全部商品库存/);assert.match(html,/恢复部分商品库存/);assert.match(html,/value="3"/);assert.doesNotMatch(html,/value="4"/);
+ const values={order:'order-a',reason:'核对',restoreMode:'partial',restoreItems:[{productId:'bw',quantity:2}]};assert.deepEqual(buildFinancialIntent(f,'cancelOrder',values).payload.restoreItems,values.restoreItems);
+ assert.throws(()=>buildFinancialIntent(f,'cancelOrder',{...values,restoreItems:[{productId:'bw',quantity:4}]}));
 });

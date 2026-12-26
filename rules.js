@@ -45,7 +45,7 @@ function grantBonus(state, order, productId, halves, source, time, requestedBy, 
   const context = execution.mode === 'trusted' ? assertTrustedExecutionContext(execution.context) : null;
   if (context) time = context.dbNow;
   const bottles = halves * 6;
-  recordInventoryChange(state, productId, -bottles, source, time, {}, execution);
+  recordInventoryChange(state, productId, -bottles, source, time, { orderId: order.id }, execution);
   order.bonusGifts ??= [];
   const giftId = ++state.serial;
   const p = product(productId, state.catalog);
@@ -265,7 +265,7 @@ function executeExchange(s, data, person, time, execution = { mode: 'demo' }) {
   }
   if (!line || line.count < data.count) throw new BusinessRejection('超过可换数量');
   if (!canExchange(productIdOf(line), data.product, s.catalog)) throw new BusinessRejection('只能换同级或更低级商品，瓶装水不能换出');
-  recordInventoryChange(s, productIdOf(line), data.count, '换购退回', time, {}, execution); recordInventoryChange(s, data.product, -data.count, '换购领取', time, {}, execution);
+  recordInventoryChange(s, productIdOf(line), data.count, '换购退回', time, { orderId: order.id }, execution); recordInventoryChange(s, data.product, -data.count, '换购领取', time, { orderId: order.id }, execution);
   line.count -= data.count;
   const target = lines.find(drink => productIdOf(drink) === data.product);
   if (target) target.count += data.count; else {

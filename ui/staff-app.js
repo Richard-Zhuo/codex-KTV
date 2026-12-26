@@ -101,7 +101,7 @@ async function display(model) {
     catch {
       ctx.formal.renderFailed = true;
       app.innerHTML = statusPage(model, '无法安全显示营业状态',
-        '请重新读取服务器状态。当前停止业务写入。');
+        '请点击刷新。当前停止业务写入。');
     }
     return;
   }

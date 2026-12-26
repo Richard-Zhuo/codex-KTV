@@ -46,7 +46,7 @@ test('首次合法命令原子提交状态、结果和成功审计，revision �
   assert.equal(head.state.inventory.bw.count, 12);
   assert.equal(head.state.inventory.xl_green.count, null);
   assert.deepEqual(head.state.rooms, state.rooms);
-  assert.equal(head.state.ledger.filter(row => row.orderId === head.state.orders[0].id).length, 1);
+  assert.equal(head.state.ledger.filter(row => row.orderId === head.state.orders[0].id && row.saleLineId !== undefined).length, 1);
   assert.equal(state.inventory.bw.count, 24);
   assert.equal(state.orders.length, 0);
   head.state.inventory.bw.count = 999;

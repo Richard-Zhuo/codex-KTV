@@ -138,3 +138,15 @@ test('拥有自审权限后可审核本人提交的六类申请并保留授权�
   s=grantSelfReview(initialState(),'zhuBoss');s.clock=at('20:00');s.user='zhuBoss';s=apply(s,'open',{room:'V01',beer:'bw'});order=s.orders[0];s=apply(s,'credit',{order:order.id,name:'王生',note:'宴请挂账',signature});s=apply(s,'approve',{order:order.id});s=apply(s,'repay',{order:order.id,amount:10000,method:'微信'});request=s.orders[0].credit.repaymentRequests[0];s=apply(s,'approveRepayment',{order:order.id,request:request.id});assert.equal(s.orders[0].credit.repaymentRequests[0].selfReviewAuthorized,true);
   s=grantSelfReview(initialState(),'zhuBoss');s.clock=at('20:00');s.user='zhuBoss';s=apply(s,'incident',{date:'2026-09-19',room:'V02',type:'设备异常',description:'话筒无声',assignee:'zhuBoss'});const incident=s.incidents[0];s=apply(s,'resolveIncident',{id:incident.id,result:'已更换话筒',note:'复测正常'});request=s.incidents[0].resolutionReviews[0];s=apply(s,'approveIncidentResolution',{id:incident.id,request:request.id});assert.equal(s.incidents[0].resolutionReviews[0].selfReviewAuthorized,true);
 });
+
+test('新订单开房和换酒库存流水具备订单关联，按净扣减核对',async()=>{
+ const {cancellationStockOptions}=await import('./inventory.js');
+ let s=opened('lm_can');const o=s.orders[0];assert.equal(o.inventoryOrderLinksVersion,1);
+ assert.ok(s.ledger.every(row=>row.orderId===o.id));
+ s=apply(s,'exchange',{order:o.id,line:o.drinks[0].id,product:'soda0',count:3});
+ assert.ok(s.ledger.slice(-2).every(row=>row.orderId===o.id));
+ const r=cancellationStockOptions(s,s.orders[0]);
+ assert.equal(r.allAllowed,true);
+ // 未建账流水无论关联与否都不能作为恢复依据。
+ assert.ok(r.items.every(i=>s.ledger.some(row=>row.orderId===o.id&&row.product===i.productId&&row.counted===true&&row.delta<0)));
+});

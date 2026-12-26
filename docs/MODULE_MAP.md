@@ -503,3 +503,5 @@ Deployment boundary and packaging: [Stage5C](STAGE5C_DEPLOYMENT_RUNTIME.md). Exa
 
 
 正式报表导出：`http/report-details.js` 在 `http/query.js` 的 report.view 门禁之后补充只读订单、员工、支出及资金日投影；`ui/pages/reports.js` 负责区间和员工选择；`ui/report-export.js` 生成三表 OpenXML ZIP，并由 `server.js` 静态白名单提供。定向验证见 [开发环境](DEVELOPMENT_ENVIRONMENT.md)。
+
+- 撤单恢复库存：financial-adjustments.js 的撤单事务调用 inventory.js 的 cancellationStockOptions / cancellationStockPlan；rooms.js、rules.js 补齐新开房、赠饮、换购库存流水的订单关联；http/staff-query.js 仅向 order.cancel 权限投影可恢复商品，ui/financial.js 负责确认。测试见 cashout-cancel.test.js、http/financial-staff.test.js、ui/financial.test.js、ui/report-polish.test.js。

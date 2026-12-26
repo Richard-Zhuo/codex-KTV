@@ -291,3 +291,52 @@ test('C1-B: cancelling a closed old order never releases the new guest room',asy
   });
   assert.equal((await f.execute(cancel())).status,'business-rejected');assert.deepEqual((await read(f)).rooms,f.state.rooms);
 });
+
+function cancellationInventoryFixture({legacy=false,exchange=false}={}){
+ const f=financialFixture({prepare:s=>{
+  const o=s.orders[0];o.payments=[];o.drinks=[{product:'bw',count:12}];o.exchanges=exchange?[{from:'bw',to:'soda0',count:2}]:[];
+  if(!legacy)o.inventoryOrderLinksVersion=1;
+  s.inventory.bw.count=20;s.inventory.soda0.count=30;s.inventory.water.count=10;
+  s.ledger.push(
+   {id:1,orderId:o.id,product:'bw',delta:-12,counted:true},
+   {id:2,orderId:o.id,product:'bw',delta:2,counted:true},
+   {id:3,orderId:o.id,product:'soda0',delta:-2,counted:true},
+   {id:4,orderId:o.id,product:'water',delta:-6,counted:false},
+   {id:5,orderId:'other-order',product:'bw',delta:-100,counted:true});
+  s.serial=5;
+ }});
+ f.accounts.get(ownerId).grants.push('order.cancel');return f;
+}
+for(const [mode,items,bw,soda] of [['none',undefined,20,30],['all',undefined,30,32],['partial',[{productId:'bw',quantity:4}],24,30]]){
+ test('撤单恢复模式 '+mode+'、原子提交与重复撤单',async()=>{
+  const f=cancellationInventoryFixture(),before=(await f.memory.read()).state;
+  const payload={order:before.orders[0].id,reason:'现场核对',restoreMode:mode,...(items?{restoreItems:items}:{})};
+  const c={action:'cancelOrder',operationKey:'stock-cancel',expectedRevision:0,payload};
+  const result=await f.execute(c);assert.equal(result.status,'committed');
+  const after=(await f.memory.read()).state;assert.equal(after.inventory.bw.count,bw);assert.equal(after.inventory.soda0.count,soda);assert.equal(after.inventory.water.count,10);
+  assert.equal(after.orders[0].status,'已撤单');assert.equal(after.rooms[0].status,'待清洁');
+  assert.deepEqual(after.ledger.slice(0,before.ledger.length),before.ledger);
+  assert.equal(after.ledger.length-before.ledger.length,mode==='none'?0:mode==='all'?2:1);
+  for(const row of after.ledger.slice(before.ledger.length)){assert.equal(row.orderId,before.orders[0].id);assert.equal(row.cancellationId,after.orders[0].cancellation.cancellationId);assert.equal(row.counted,true);}
+  assert.deepEqual(await f.execute(c),result);
+  assert.equal((await f.execute({...c,operationKey:'another',expectedRevision:1})).status,'business-rejected');
+  assert.deepEqual((await f.memory.read()).state,after);
+ });
+}
+for(const bad of [[{productId:'bw',quantity:11}],[{productId:'water',quantity:1}],[{productId:'fruit',quantity:1}],[{productId:'bw',quantity:0}],[{productId:'bw',quantity:1.5}],[{productId:'bw',quantity:1},{productId:'bw',quantity:1}],[{productId:'bw',quantity:1},{productId:'water',quantity:1}]]){
+ test('非法恢复数量/商品整单回滚 '+JSON.stringify(bad),async()=>{
+  const f=cancellationInventoryFixture(),before=await f.memory.read();
+  const r=await f.execute({action:'cancelOrder',operationKey:'invalid-stock',expectedRevision:0,payload:{order:before.state.orders[0].id,reason:'核对',restoreMode:'partial',restoreItems:bad}});
+  assert.equal(r.status,'business-rejected');assert.deepEqual((await f.memory.read()).state,before.state);assert.equal((await f.memory.read()).revision,before.revision);
+ });
+}
+test('旧单缺少开房关联禁止全恢复，有旧换酒记录禁止恢复，仍可无回库撤单',async()=>{
+ for(const exchange of [false,true]){
+  const f=cancellationInventoryFixture({legacy:true,exchange}),before=await f.memory.read();
+  const payload={order:before.state.orders[0].id,reason:'核对',restoreMode:'all'};
+  assert.equal((await f.execute({action:'cancelOrder',operationKey:'old-all',expectedRevision:0,payload})).status,'business-rejected');
+  if(exchange)assert.equal((await f.execute({action:'cancelOrder',operationKey:'old-partial',expectedRevision:0,payload:{...payload,restoreMode:'partial',restoreItems:[{productId:'bw',quantity:1}]}})).status,'business-rejected');
+  assert.deepEqual((await f.memory.read()).state,before.state);
+  assert.equal((await f.execute({action:'cancelOrder',operationKey:'old-none',expectedRevision:0,payload:{...payload,restoreMode:'none'}})).status,'committed');
+ }
+});

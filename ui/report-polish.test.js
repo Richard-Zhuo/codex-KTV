@@ -26,3 +26,15 @@ test('顶栏和忘记密码仍是可访问的明确入口，不开放注册',()=
  const css=readFileSync(new URL('../style.css',import.meta.url),'utf8'),staff=readFileSync(new URL('./staff-app.js',import.meta.url),'utf8');
  assert.match(css,/body\[data-app-entry="staff"\] \.topbar\{flex-wrap:nowrap/);assert.match(css,/\.header-actions button\[data-action="formalLogout"\]\{[^}]*min-height:44px/);assert.match(staff,/data-action="forgotPassword" aria-controls="forgot-password-hint" aria-expanded="false"/);assert.match(staff,/忘记密码请联系卓老板重置/);assert.match(staff,/setAttribute\('aria-expanded','true'\)/);assert.doesNotMatch(staff,/data-action="register"/);
 });
+
+test('员工页刷新、两行右上角、冲正移至我的、增购时间与已更新提示',async()=>{
+ const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
+ const shell=read('./shell.js'),finance=read('./financial.js'),rooms=read('./pages/rooms.js'),mine=read('./pages/mine.js'),orders=read('./dialogs/orders.js'),css=read('../style.css');
+ assert.match(shell,/formal-header-actions[\s\S]*header-version[\s\S]*header-account[\s\S]*formalLogout/);
+ assert.match(shell,/page-title-row[\s\S]*btn\('刷新','formalRefresh'/);assert.match(shell,/outcome\.refreshed \? '已更新'/);
+ assert.match(rooms,/当前实收/);assert.doesNotMatch(rooms,/当前授权可见实收/);assert.match(rooms,/\['refundPayment','cancelOrder'\]/);assert.match(finance,/\['refundPayment','cancelOrder'\]/);
+ assert.match(mine,/financialPanel\(\{reviews:false\}\)/);assert.match(finance,/!reviews\?\['reversePayment'\]/);
+ assert.match(css,/height:100dvh/);assert.match(shell,/lockDialogScroll\(\)/);assert.match(shell,/unlockDialogScroll\(\)/);
+ assert.match(orders,/saleTime\(line.time\)/);assert.match(orders,/recorderLabel\(line,line.person\)/);
+ const {saleTime}=await import('./dialogs/orders.js');assert.equal(saleTime('2026-12-25T17:00:00Z'),'01:00');
+});

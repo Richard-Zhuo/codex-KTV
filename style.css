@@ -229,3 +229,40 @@ body[data-app-entry="staff"] .header-actions button[data-action="formalLogout"]{
 @media(max-width:600px){body[data-app-entry="staff"] .topbar{padding:12px 8px}body[data-app-entry="staff"] .topbar .brand{font-size:16px;gap:4px}body[data-app-entry="staff"] .topbar .brand-mark{width:32px;height:38px;font-size:24px}body[data-app-entry="staff"] .header-actions .identity{font-size:16px;padding:6px 4px}}
 .staff-auth .forgot-password{min-height:48px;border:2px solid var(--green);font-weight:750}
 body[data-app-entry="staff"] .staff-auth .forgot-password-hint{font-size:22px;font-weight:750;line-height:1.5;text-align:center}
+
+
+/* Full-screen mobile dialog and compact two-line staff identity. */
+html.dialog-scroll-locked {overflow:hidden;overscroll-behavior:none}
+dialog[open]{overscroll-behavior:contain}
+@media(max-width:700px){
+ dialog[open]{position:fixed;inset:0;margin:0;width:100%;max-width:none;height:100%;height:100dvh;max-height:none;box-sizing:border-box;border-radius:0;padding:0 16px 24px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+ dialog[open] .dialog-head{position:sticky;top:0;z-index:2;background:var(--surface,#fff);padding:12px 0;display:flex;align-items:center;gap:8px}
+ [data-theme="dark"] dialog[open] .dialog-head{background:#1d1a15}
+ dialog[open] .dialog-head h2{flex:1;min-width:0}
+}
+body[data-app-entry="staff"] .formal-header-actions{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.header-version{font-size:13px;white-space:nowrap;font-weight:600}
+.header-account{display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0;max-width:100%}
+.page-title-row{display:flex;align-items:center;gap:12px;flex-wrap:nowrap}
+.page-title-row h1{min-width:0}
+.page-title-row button{white-space:nowrap;min-height:44px}
+.sale-time,.sale-attribution{display:block;font-weight:600}
+.restore-stock-row{display:flex;align-items:center;gap:8px}
+.restore-stock-row label{flex:1}
+.restore-stock-row input{width:auto;min-height:20px}
+.restore-stock-row select{width:auto;min-width:70px}
+
+/* 正式员工顶栏：在线状态贴近品牌；异常状态保留独立醒目提示。 */
+.brand-name-row{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.brand-online{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;white-space:nowrap;color:#247443;font-size:13px;font-weight:700;letter-spacing:0}
+.brand-online-dot{width:8px;height:8px;border-radius:50%;background:#26934c;flex-shrink:0}
+[data-theme="dark"] .brand-online{color:#8adb9c}
+[data-theme="dark"] .brand-online-dot{background:#6fd38b}
+.connection.connection-warning{padding:10px 12px;border:1px solid #b77736;background:#fff5e5;color:#793e0a;border-radius:8px;font-size:16px;font-weight:700;margin-bottom:12px}
+[data-theme="dark"] .connection.connection-warning{background:#332918;color:#f2cf94;border-color:#a77940}
+@media(max-width:420px){
+ body[data-app-entry="staff"] .formal-brand .brand-mark{display:none}
+ .brand-name-row{gap:4px}
+ .brand-online{font-size:12px;gap:3px}
+ body[data-app-entry="staff"] .formal-header-actions{max-width:60%}
+}

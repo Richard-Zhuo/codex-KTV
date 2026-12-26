@@ -95,12 +95,14 @@ test('formal employee entry renders server snapshot without reading demo busines
     assert.match(app.innerHTML, /V01/);
     assert.match(app.innerHTML, /上一笔操作结果待确认/);
     assert.match(app.innerHTML, /确认上一笔结果/);
+    assert.doesNotMatch(app.innerHTML, /class="brand-online"/);
+    assert.match(app.innerHTML, /class="connection connection-warning" role="alert"/);
     assert.ok(sessionStorage.getItem(PENDING_COMMAND_KEY));
     assert.doesNotMatch(app.innerHTML,
       /切换演示身份|调整练习时间|恢复演示数据|点这里开房/);
     const { ctx } = await import('./context.js');
     testCtx = ctx;
-    const { commit } = await import('./shell.js');
+    const { commit, render } = await import('./shell.js');
     const retry = { dataset: { action: 'formalRetryUnknown' }, disabled: false };
     const clickRetry = () => listeners.click({ target: { closest: () => retry },
       preventDefault() {} });
@@ -116,7 +118,15 @@ test('formal employee entry renders server snapshot without reading demo busines
     assert.equal(sessionStorage.getItem(PENDING_COMMAND_KEY), null);
     assert.doesNotMatch(app.innerHTML, /上一笔操作结果待确认|暂时无法确认操作结果|服务器已接收操作，但最新状态尚未读取/);
     assert.match(app.innerHTML, / · 版本 8/);
-    assert.match(app.innerHTML, /已连接正式营业状态/);
+    assert.match(app.innerHTML, /金碧辉煌<span class="brand-online"><span class="brand-online-dot" aria-hidden="true"><\/span>在线<\/span>/);
+    assert.doesNotMatch(app.innerHTML, /class="connection(?: |")|已连接正式营业状态/);
+    navigator.onLine = false;
+    render();
+    assert.doesNotMatch(app.innerHTML, /class="brand-online"/);
+    assert.match(app.innerHTML, /class="connection connection-warning" role="alert">连接中断 · 历史快照只读/);
+    navigator.onLine = true;
+    render();
+    assert.match(app.innerHTML, /class="brand-online"/);
     const { roomIssueEvidenceFields } = await import('./forms.js');
     const formalPhotoFields = roomIssueEvidenceFields();
     assert.match(formalPhotoFields, /id="room-issue-photo" type="file" accept="image\/\*"/);

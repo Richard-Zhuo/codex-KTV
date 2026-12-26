@@ -143,10 +143,10 @@ export function openRoom(s, room, data, person, operator, time, execution = { mo
     }
     if ([...merged.values()].reduce((sum, count) => sum + count, 0) !== q.bottles) throw new BusinessRejection(`首次配酒水合计必须是${q.bottles}支`);
     drinks = [...merged].map(([productId, count]) => ({ id: ++s.serial, product: productId, productId, ...productSnapshot(s.catalog, productId, count), count }));
-    for (const line of drinks) recordInventoryChange(s, line.product, -line.count, '开房首次配酒水', time, {}, execution);
+    for (const line of drinks) recordInventoryChange(s, line.product, -line.count, '开房首次配酒水', time, { orderId: id }, execution);
   } else if (q.bottles) {
     drinks = [{ id: ++s.serial, product: data.beer, productId: data.beer, ...productSnapshot(s.catalog, data.beer, q.bottles), count: q.bottles }];
-    recordInventoryChange(s, data.beer, -q.bottles, '开房赠饮', time, {}, execution);
+    recordInventoryChange(s, data.beer, -q.bottles, '开房赠饮', time, { orderId: id }, execution);
   }
   for (const extra of q.extras) {
     if ((extra.productId || extra.product) === 'nuts' && extra.count)
@@ -156,7 +156,7 @@ export function openRoom(s, room, data, person, operator, time, execution = { mo
     ...drinks.map(line => productSnapshot(s.catalog, productIdOf(line), line.count, { kind: 'opening-drink', totalBaseQuantity: line.count })),
     ...q.extras.map(extra => productSnapshot(s.catalog, extra.productId || extra.product, extra.count, { kind: 'package-component', totalBaseQuantity: extra.count }))
   ];
-  s.orders.push({ id, kind: 'room', room: room.id, time, createdAt: time, person, recordedBy: operator, employeeId: delegated?.id || '', ...attribution, openedBy: person, openSource: openSource || '线下', voucher: q.voucher, reservedBy: booking?.person || '', reservationSource: booking?.source || '', status: '营业中', packageId: q.packageId, packageNameSnapshot: q.packageName, packagePriceCents: q.total, packageBaseCents: q.base, packageGiftValueCents: q.gift, packageReferenceGiftValueCents: q.packageGiftValueCents, base: q.base, gift: q.gift, period: q.period, openingGiftReferenceValueCents: q.packageGiftValueCents, drinks, resolvedComponents, extras: q.extras.map(extra => ({ ...extra, served: false })), sales: [], otherCharges: [], bonusGifts: [], giftRequests: [], payments: [], rounding: 0, roundingType: '', roundingNote: '', roundingReview: null, credit: null, exchanges: [] });
+  s.orders.push({ id, inventoryOrderLinksVersion: 1, kind: 'room', room: room.id, time, createdAt: time, person, recordedBy: operator, employeeId: delegated?.id || '', ...attribution, openedBy: person, openSource: openSource || '线下', voucher: q.voucher, reservedBy: booking?.person || '', reservationSource: booking?.source || '', status: '营业中', packageId: q.packageId, packageNameSnapshot: q.packageName, packagePriceCents: q.total, packageBaseCents: q.base, packageGiftValueCents: q.gift, packageReferenceGiftValueCents: q.packageGiftValueCents, base: q.base, gift: q.gift, period: q.period, openingGiftReferenceValueCents: q.packageGiftValueCents, drinks, resolvedComponents, extras: q.extras.map(extra => ({ ...extra, served: false })), sales: [], otherCharges: [], bonusGifts: [], giftRequests: [], payments: [], rounding: 0, roundingType: '', roundingNote: '', roundingReview: null, credit: null, exchanges: [] });
   room.status = '营业中'; room.order = id;
   if (booking) booking.status = '已到店';
 }

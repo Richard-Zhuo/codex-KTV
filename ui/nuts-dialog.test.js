@@ -96,3 +96,16 @@ test('老板审核卡片和确认弹窗显示房号、申请人、配品和份�
     assert.match(dialog,/测试员工/);
   }
 });
+
+test('弹窗锁定背景，关闭恢复原样式和滚动位置',t=>{
+ setup(t);
+ const oldDocument=globalThis.document,oldWindow=globalThis.window,classes=new Set(),scroll=[];
+ const style={position:'',top:'',left:'',width:'',overflow:''};
+ globalThis.document={body:{style},documentElement:{classList:{add:k=>classes.add(k),remove:k=>classes.delete(k)}}};
+ globalThis.window={scrollY:320,scrollX:0,scrollTo:(x,y)=>scroll.push([x,y])};
+ try{
+  openDialog('测试','内容');assert.equal(style.position,'fixed');assert.equal(style.top,'-320px');assert.ok(classes.has('dialog-scroll-locked'));
+  openDialog('子弹窗','内容');assert.equal(style.top,'-320px');
+  closeDialogs();assert.equal(style.position,'');assert.equal(style.top,'');assert.deepEqual(scroll,[[0,320]]);assert.equal(classes.size,0);
+ }finally{globalThis.document=oldDocument;globalThis.window=oldWindow;}
+});

@@ -5,13 +5,23 @@ import {PAYMENT_METHODS} from '../sales.js';
 
 const titles={refundPayment:'退款',reversePayment:'付款冲正',cashOut:'现金取出',cancelOrder:'撤销订单',approveFinancialAdjustment:'批准资金申请',rejectFinancialAdjustment:'驳回资金申请'};
 const kindAction={REFUND:'refundPayment',PAYMENT_REVERSAL:'reversePayment',CASH_OUT:'cashOut'};
-const actualText={refundPayment:'我已实际将上述金额退还顾客，确认登记。',cashOut:'我已实际从当前收银抽屉取出上述现金，确认登记。',reversePayment:'我确认整笔冲正上述错误收款记录；这不代表已向顾客退款。',cancelOrder:'我确认撤销上述订单；撤单不自动恢复库存。'};
+const actualText={refundPayment:'我已实际将上述金额退还顾客，确认登记。',cashOut:'我已实际从当前收银抽屉取出上述现金，确认登记。',reversePayment:'我确认整笔冲正上述错误收款记录；这不代表已向顾客退款。',cancelOrder:'我确认撤销上述订单，并按所选数量实际恢复库存。'};
 let confirmation=null;
 export const financialStatus=value=>({'待审核':'待审批','已批准':'已批准，待实际执行','已驳回':'已拒绝','已执行':'已执行完成'})[value]??'状态待核对';
 const positive=value=>{const n=cents(String(value??''));if(n<=0)throw Error('请输入大于零的金额');return n;};
 const data=()=>ctx.formal?.workspace?.financial;
 const orderLabel=(f,id)=>{const o=f.orders?.find(o=>o.id===id)??ctx.state?.orders?.find(o=>o.id===id);return (o?.room?'房间 '+o.room:'零售订单')+(o?.createdAt||o?.time?' · '+date(o.createdAt||o.time):'');};
-const paymentLabel=(f,p)=>orderLabel(f,p.orderId)+' · '+money(p.amount)+' '+p.method+' · '+date(p.occurredAt);
+export function paymentLabel(f,p){
+ const room=p.room??f.orders?.find(o=>o.id===p.orderId)?.room??ctx.state?.orders?.find(o=>o.id===p.orderId)?.room??'零售';
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(p.occurredAt)).map(x=>[x.type,x.value]));
+ return parts.month+'/'+parts.day+' '+room+' · '+money(p.amount)+' '+p.method+' · '+parts.hour+':'+parts.minute;
+}
+export function recoveryFields(order){
+ const r=order?.recovery??{items:[],allAllowed:false,partialAllowed:false};
+ return '<label>恢复库存<select name="restoreMode"><option value="none">不恢复库存</option><option value="all" '+(r.allAllowed?'':'disabled')+'>恢复全部商品库存</option><option value="partial" '+(r.partialAllowed?'':'disabled')+'>恢复部分商品库存</option></select></label>'+
+ (!r.allAllowed?'<p class="notice">历史库存关联不完整，不能全部恢复。</p>':'')+
+ '<div data-partial-stock hidden>'+r.items.map((item,index)=>'<div class="restore-stock-row"><label><input type="checkbox" data-restore-check="'+index+'" disabled> '+esc(item.name)+'（最多 '+item.quantity+' '+esc(item.unit)+'）</label><select aria-label="'+esc(item.name)+'恢复数量" data-restore-quantity="'+index+'" disabled>'+Array.from({length:item.quantity},(_,i)=>'<option value="'+(i+1)+'">'+(i+1)+'</option>').join('')+'</select></div>').join('')+'</div>';
+}
 export function buildFinancialIntent(f,action,values){
  if(!f||!titles[action])throw Error('当前账号没有这项资金操作权限');
  let payload,amount=null,reason='',object='',actual=false,request=null;
@@ -43,12 +53,22 @@ export function buildFinancialIntent(f,action,values){
      Object.assign(payload,{refundChannel:values.refundChannel,refundFundingSource:source});
     }
    }else if(action==='cashOut'){amount=positive(values.amount);payload={amountCents:amount,reason};object='当前收银抽屉';}
-   else{const o=f.orders.find(o=>o.id===values.order);if(!o)throw Error('请选择服务器提供的订单');payload={order:o.id,reason};object=o.room?'房间 '+o.room:'零售订单';}
+   else{const o=f.orders.find(o=>o.id===values.order);if(!o)throw Error('请选择服务器提供的订单');payload={order:o.id,reason};object=o.room?'房间 '+o.room:'零售订单';
+    const mode=values.restoreMode??'none',r=o.recovery;
+    if(!['none','all','partial'].includes(mode)||mode==='all'&&!r?.allAllowed||mode==='partial'&&!r?.partialAllowed)throw Error('所选恢复模式不可用');
+    payload.restoreMode=mode;
+    if(mode==='partial'){
+     const items=values.restoreItems;if(!Array.isArray(items)||!items.length)throw Error('请选择恢复商品');
+     const seen=new Set();for(const item of items){const max=r.items.find(x=>x.productId===item.productId);if(!max||seen.has(item.productId)||!Number.isSafeInteger(item.quantity)||item.quantity<1||item.quantity>max.quantity)throw Error('恢复数量无效');seen.add(item.productId);}
+     payload.restoreItems=items;
+    }
+    if(mode!=='none')object+=' · '+(mode==='all'?'恢复全部库存':payload.restoreItems.map(item=>{const p=r.items.find(x=>x.productId===item.productId);return p.name+' '+item.quantity+p.unit;}).join('、'));
+    else object+=' · 不恢复库存';}
    actual=action==='cancelOrder'||f.capabilities[action].mode==='DIRECT';
   }
  }
  return {action,payload,amount,reason,object,actual,request,
-  confirmation:actual?actualText[action]:action==='approveFinancialAdjustment'?'我确认批准；批准不代表资金已经执行。':action==='rejectFinancialAdjustment'?'我确认驳回该资金申请。':'我确认提交申请，待另一名人员批准后再执行。'};
+  confirmation:actual?(action==='cancelOrder'&&payload.restoreMode==='none'?'我确认撤销上述订单，不恢复库存。':actualText[action]):action==='approveFinancialAdjustment'?'我确认批准；批准不代表资金已经执行。':action==='rejectFinancialAdjustment'?'我确认驳回该资金申请。':'我确认提交申请，待另一名人员批准后再执行。'};
 }
 function summary(i){
  const channel=i.payload.refundChannel??i.request?.refundChannel,source=i.payload.refundFundingSource??i.request?.refundFundingSource;
@@ -64,7 +84,7 @@ function confirmIntent(i){
 }
 export function financialOrderActions(orderId=""){
  const f=data();if(!f)return '';
- return '<div class="action-grid financial-actions">'+['refundPayment','reversePayment','cancelOrder'].filter(a=>f.capabilities[a]?.allowed)
+ return '<div class="action-grid financial-actions">'+['refundPayment','cancelOrder'].filter(a=>f.capabilities[a]?.allowed)
  .map(a=>btn(titles[a],'financialStart','data-kind="'+a+'"'+(orderId?' data-id="'+esc(orderId)+'"':''))).join('')+'</div>';
 }
 export function financialPanel({reviews=true}={}){
@@ -77,7 +97,7 @@ export function financialPanel({reviews=true}={}){
  (r.canExecute?btn('确认实际执行','financialExecute','data-request="'+esc(r.requestId)+'"','primary full'):'')+
  (r.submittedByDisplayName&&r.canApprove?'<div class="inline-actions">'+btn('批准','financialApprove','data-request="'+esc(r.requestId)+'"','primary')+btn('驳回','financialReject','data-request="'+esc(r.requestId)+'"','danger')+'</div>':'')+
  (r.status==='已批准'?'<p class="notice">已批准，待实际执行。请勿将审批视为退款或取现完成。</p>':'')+'</article>').join('');
- const launch=['cashOut'].filter(a=>f.capabilities[a]?.allowed)
+ const launch=['cashOut',...(!reviews?['reversePayment']:[])].filter(a=>f.capabilities[a]?.allowed)
   .map(a=>btn(titles[a],'financialStart','data-kind="'+a+'"')).join('');
  const error=ctx.formal.lastFinancialAction&&ctx.formal.lastError?'<p class="notice" role="alert">'+financialErrorText(ctx.formal.lastError)+'</p>':'';
  return '<section class="financial-section"><div class="section-title"><h2>资金操作</h2><span>以服务器状态为准</span></div>'+error+
@@ -118,9 +138,15 @@ export function financialClick(action,dataset){
   if(command==='refundPayment')fields+='<label>退款金额（元）<input name="amount" inputmode="decimal" required placeholder="例如：12.34"></label><label>退款方式<select name="refundChannel">'+PAYMENT_METHODS.map(m=>'<option>'+esc(m)+'</option>').join('')+'</select></label><label data-cash-source>现金来源<select name="refundFundingSource"><option value="CURRENT_DRAWER">当前收银抽屉</option><option value="OUTSIDE_DRAWER">抽屉外现金</option></select></label>';
   else fields+='<p class="notice">仅支持整笔付款冲正。付款冲正用于纠正错误收款记录，不代表已向顾客退款。</p>';
  }else if(command==='cashOut')fields='<p>当前可信可用现金：'+(f.drawer?.availableCents===null||f.drawer?.availableCents===undefined?'暂无法核对':money(f.drawer.availableCents))+'</p><label>取出金额（元）<input name="amount" inputmode="decimal" required></label>';
- else fields='<label>订单<select name="order" required>'+f.orders.filter(o=>!dataset.id||o.id===dataset.id).map(o=>'<option value="'+esc(o.id)+'">'+esc(orderLabel(f,o.id))+' · '+esc(o.status)+'</option>').join('')+'</select></label><p class="notice">是否可撤单由服务器判断。撤单不自动恢复库存。</p>';
+ else fields='<label>订单<select name="order" required>'+f.orders.filter(o=>!dataset.id||o.id===dataset.id).map(o=>'<option value="'+esc(o.id)+'">'+esc(orderLabel(f,o.id))+' · '+esc(o.status)+'</option>').join('')+'</select></label><div data-recovery-fields></div><p class="notice">是否可撤单及恢复数量由服务器核验。</p>';
  fields+='<label>操作原因<textarea name="reason" maxlength="300" required></textarea></label>';
  openDialog(titles[command],fields,'核对操作内容','financialDraft',{command});
+ if(command==='cancelOrder'){
+  const form=ctx.modal.querySelector('form'),box=form.querySelector('[data-recovery-fields]');
+  const updateMode=()=>{const partial=form.elements.restoreMode.value==='partial';box.querySelector('[data-partial-stock]').hidden=!partial;for(const check of box.querySelectorAll('[data-restore-check]')){check.disabled=!partial;box.querySelector('[data-restore-quantity="'+check.dataset.restoreCheck+'"]').disabled=!partial||!check.checked;}};
+  const updateOrder=()=>{box.innerHTML=recoveryFields(f.orders.find(o=>o.id===form.elements.order.value));updateMode();};
+  form.elements.order.addEventListener('change',updateOrder);box.addEventListener('change',updateMode);updateOrder();
+ }
  if(command==='refundPayment'){
   const form=ctx.modal.querySelector('form'),channel=form.elements.refundChannel,box=form.querySelector('[data-cash-source]');
   const update=()=>{box.hidden=channel.value!=='现金';box.querySelector('select').disabled=box.hidden;};channel.addEventListener('change',update);update();
@@ -128,7 +154,13 @@ export function financialClick(action,dataset){
 }
 export async function financialSubmit(form){
  const values=Object.fromEntries(new FormData(form));
- if(form.dataset.form==='financialDraft'){confirmIntent(buildFinancialIntent(data(),values.command,values));return;}
+ if(form.dataset.form==='financialDraft'){
+  if(values.command==='cancelOrder'&&values.restoreMode==='partial'){
+   const order=data().orders.find(o=>o.id===values.order);
+   values.restoreItems=[...form.querySelectorAll('[data-restore-check]:checked')].map(check=>({productId:order.recovery.items[Number(check.dataset.restoreCheck)].productId,quantity:Number(form.querySelector('[data-restore-quantity="'+check.dataset.restoreCheck+'"]').value)}));
+  }
+  confirmIntent(buildFinancialIntent(data(),values.command,values));return;
+ }
  if(!confirmation||confirmation.principalId!==ctx.formal?.session.principalId)throw Error('请重新核对当前操作');
  if(values.confirmed!=='yes')throw Error('请勾选确认事项');
  const intent=confirmation;ctx.formal.lastFinancialAction=intent.action;

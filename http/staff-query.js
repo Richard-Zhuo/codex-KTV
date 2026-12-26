@@ -2,6 +2,7 @@ import { adjustablePaymentBalance, validateOriginalPayment, cashOutBalance } fro
 import { authorizeReviewCommand, createTrustedReviewFacts } from '../ledger/command-policy.js';
 import { BusinessRejection } from '../shared/business-error.js';
 import { mergeCatalog } from '../catalog.js';
+import { cancellationStockOptions } from '../inventory.js';
 import { businessSessionFor } from '../shared/business-session.js';
 import { assertTrustedExecutionContext } from '../shared/identity.js';
 
@@ -184,7 +185,7 @@ function financialWorkspace(state, context, grants, employees) {
     try {
       const {payment:original} = validateOriginalPayment(state, order.id, p.paymentId);
       const balance = adjustablePaymentBalance(state, order.id, p.paymentId);
-      payments.push({orderId:order.id,...payment(original),availableAmountCents:balance.available,
+      payments.push({orderId:order.id,room:order.room??null,...payment(original),availableAmountCents:balance.available,
         reservedCents:balance.reserved,refundCents:balance.refunds,reversalCents:balance.reversed});
     } catch (error) {
       if (!(error instanceof BusinessRejection)) throw error;
@@ -210,7 +211,11 @@ function financialWorkspace(state, context, grants, employees) {
   if (grants.has('cash.out')) for (const f of state.cashOutflows ?? []) if (owns(f))
     results.push({kind:'CASH_OUT',...pick(f,['cashOutId','amountCents','occurredAt','businessDate','requestId','drawerHandoverId'])});
   return {capabilities,requests,payments,drawer,results,
-    orders:grants.has('order.cancel') ? rows(state.orders, o => pick(o,['id','kind','room','status','time','createdAt'])) : []};
+    orders:grants.has('order.cancel') ? rows(state.orders, o => {
+      let recovery={items:[],allAllowed:false,partialAllowed:false};
+      if(o.status==='营业中'&&!o.cancellation)try{recovery=cancellationStockOptions(state,o);}catch(error){if(!(error instanceof BusinessRejection))throw error;}
+      return {...pick(o,['id','kind','room','status','time','createdAt']),recovery};
+    }) : []};
 }
 
 export function projectEmployeeWorkspace(state, context, {

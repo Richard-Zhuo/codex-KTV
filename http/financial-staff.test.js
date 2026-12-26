@@ -303,3 +303,13 @@ test('C3-A: lost financial response restores existing pending journal and retrie
  assert.equal(keys,1);assert.deepEqual(sent[1],sent[0]);assert.equal(journal.load(),null);
  assert.equal(order((await f.memory.read()).state).financialAdjustments.length,1);
 });
+
+test('撤单库存投影仅向撤单权限公开，HTTP 部分恢复以实际扣库为上限',async t=>{
+ const f=await fixture(t,{prepare:s=>{const o=order(s);o.payments=[];o.inventoryOrderLinksVersion=1;s.inventory.bw.count=20;s.serial=2;s.ledger.push({id:1,orderId:o.id,product:'bw',delta:-4,counted:true},{id:2,orderId:o.id,product:'water',delta:-2,counted:false});}});
+ const info=(await f.snapshot('direct')).body.view.workspace.financial.orders.find(o=>o.id===orderId);
+ assert.deepEqual(info.recovery.items.map(i=>[i.productId,i.quantity]),[['bw',4]]);
+ f.accounts.get('other').grants=['payment.refund'];assert.deepEqual((await f.snapshot('other')).body.view.workspace.financial.orders,[]);
+ assert.equal((await f.post('direct','cancelOrder',{order:orderId,reason:'核对',restoreMode:'partial',restoreItems:[{productId:'bw',quantity:5}]})).status,422);
+ assert.equal((await f.post('direct','cancelOrder',{order:orderId,reason:'核对',restoreMode:'partial',restoreItems:[{productId:'bw',quantity:2}]})).status,200);
+ assert.equal((await f.memory.read()).state.inventory.bw.count,22);
+});

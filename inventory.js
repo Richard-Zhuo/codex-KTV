@@ -44,6 +44,62 @@ export function recordInventoryChange(state, id, delta, source, time, related = 
   if (item.count !== null) item.count += delta;
 }
 
+// Cancellation is based on counted, order-linked movements, never on menu quantities.
+export function cancellationStockOptions(state, order) {
+  const legacy = order.inventoryOrderLinksVersion !== 1;
+  // Old exchange movements lacked orderId: even linked sales may already have been returned.
+  if (legacy && (order.exchanges || []).length) return {items:[], allAllowed:false, partialAllowed:false};
+  const allAllowed = !legacy || (!(order.drinks || []).length &&
+    !(order.resolvedComponents || []).some(x=>x.kind==='opening-drink') &&
+    !(order.bonusGifts || []).some(g => !g.portions));
+  const net = new Map(), seen = new Set();
+  for (const row of state.ledger || []) {
+    if (row.orderId !== order.id || row.counted !== true) continue;
+    const id = row.productId ?? row.product, delta = row.baseQuantityDelta ?? row.delta;
+    if (row.kind === 'consumable' || seen.has(row.id) || typeof id !== 'string' ||
+        !Number.isSafeInteger(delta) || (row.delta !== undefined && row.delta !== delta) ||
+        (row.product !== undefined && row.product !== id))
+      throw new BusinessRejection('撤单库存流水无法核对');
+    seen.add(row.id);
+    const n = (net.get(id) || 0) - delta;
+    if (!Number.isSafeInteger(n)) throw new BusinessRejection('撤单库存数量无效');
+    net.set(id,n);
+  }
+  const items = [];
+  for (const [id, quantity] of net) {
+    if (quantity <= 0) continue;
+    const p = product(id,state.catalog), balance = state.inventory[id];
+    if (!p.inventoryManaged || !Number.isSafeInteger(balance?.count) || balance.count < 0 ||
+        !Number.isSafeInteger(balance.count + quantity))
+      throw new BusinessRejection('撤单库存账户无法核对');
+    items.push({productId:id,name:p.name,unit:p.baseUnit,quantity});
+  }
+  return {items,allAllowed,partialAllowed:items.length>0};
+}
+
+export function cancellationStockPlan(state, order, mode, requested) {
+  if (!['none','all','partial'].includes(mode) ||
+      (mode !== 'partial' && requested !== undefined))
+    throw new BusinessRejection('撤单恢复库存模式无效');
+  if (mode === 'none') return [];
+  const options = cancellationStockOptions(state,order);
+  if (mode === 'all') {
+    if (!options.allAllowed) throw new BusinessRejection('历史扣库关联不完整，不能全部恢复');
+    return options.items.map(({productId,quantity})=>({productId,quantity}));
+  }
+  if (!options.partialAllowed || !Array.isArray(requested) || !requested.length)
+    throw new BusinessRejection('请选择实际扣库商品');
+  const seen = new Set();
+  return requested.map(row => {
+    const item = options.items.find(i=>i.productId===row?.productId);
+    if (!row || Object.keys(row).length!==2 || !item || seen.has(row.productId) ||
+        !Number.isSafeInteger(row.quantity) || row.quantity<=0 || row.quantity>item.quantity)
+      throw new BusinessRejection('恢复库存商品或数量超过实际扣减');
+    seen.add(row.productId);
+    return {productId:row.productId,quantity:row.quantity};
+  });
+}
+
 // Submission identity is separate from the unchanged inventory review rules.
 function inventorySubmission(state, roles, permission, person, time, execution) {
   if (!execution || !['demo', 'trusted'].includes(execution.mode)) throw TypeError('库存申请执行模式无效');

@@ -15,6 +15,9 @@ import { collectableCharges, nextCollectCharge, outstanding, total } from '../..
 import { money } from '../../shared/money.js';
 import { hasDrinkPurchase, productIdOf, saleOptions, sellableProducts } from '../../catalog.js';
 
+export function saleTime(value){
+  return Number.isFinite(Date.parse(value))?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(value)):'时间未记录';
+}
 function showOrder(id) {
   const o=ctx.state.orders.find(o=>o.id===id);
   if(ctx.formal && isDevicePending(o)){const room=ctx.state.rooms.find(r=>r.id===o.room);if(room)showOpeningProgress(room);return;}
@@ -34,7 +37,7 @@ function showOrder(id) {
     const drinks=(line.drinks||[]).filter(drink=>drink.count);
     const unchanged=drinks.length===1&&drinks[0].product===line.product&&drinks[0].count===line.bottles;
     const saleName=line.productNameSnapshot || `历史商品（${productIdOf(line)}）`, optionName=line.saleOptionNameSnapshot || (line.spec==='dozen'?'整打':line.spec==='half'?'半打':'单支');
-    return `<div class="bill-line"><span>${saleName} × ${line.saleQuantity ?? line.count}${optionName}<small> · ${salePriceExplanation(line)}</small><small> · 归属 ${esc(line.person || o.openedBy || o.person || '未记录')}${recorderLabel(line,line.person)?` · 代录 ${esc(recorderLabel(line,line.person))}`:''}</small></span><b>${money(line.amountCents ?? line.amount)}</b></div>${unchanged?'':`<div class="drink-list"><p><b>这笔增购实际领取</b></p>${drinks.map(drink=>`<p>${drink.productNameSnapshot || `历史商品（${productIdOf(drink)}）`} <b>${drink.count} 支</b></p>`).join('')}</div>`}`;
+    return `<div class="bill-line"><span><time class="sale-time">${saleTime(line.time)}</time>${esc(saleName)} × ${line.saleQuantity ?? line.count}${esc(optionName)}<small> · ${salePriceExplanation(line)}</small><small class="sale-attribution">归属 ${esc(line.person || o.openedBy || o.person || '未记录')}${recorderLabel(line,line.person)?` · 代录 ${esc(recorderLabel(line,line.person))}`:''}</small></span><b>${money(line.amountCents ?? line.amount)}</b></div>${unchanged?'':`<div class="drink-list"><p><b>这笔增购实际领取</b></p>${drinks.map(drink=>`<p>${drink.productNameSnapshot || `历史商品（${productIdOf(drink)}）`} <b>${drink.count} 支</b></p>`).join('')}</div>`}`;
   }).join('');
   const otherLines=(o.otherCharges||[]).map(line=>`<div class="bill-line"><span>其他消费 · ${esc(line.category==='其他'?line.item:line.category)}</span><b>${money(line.amountCents ?? line.amount)}</b></div>`).join('');
   const received=(o.payments||[]).reduce((sum,payment)=>sum+payment.amount,0), due=outstanding(o);

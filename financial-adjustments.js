@@ -5,6 +5,7 @@ import { authorizeReviewCommand, createTrustedReviewFacts } from './ledger/comma
 import { orderBusinessDaySnapshot } from './shared/business-day.js';
 import { PAYMENT_METHODS } from './sales.js';
 import { readTrustedDrawer } from './handover.js';
+import { cancellationStockPlan, recordInventoryChange } from './inventory.js';
 
 export const FINANCIAL_ACTIONS = Object.freeze(['cancelOrder', 'cashOut', 'reversePayment', 'refundPayment', 'approveFinancialAdjustment', 'rejectFinancialAdjustment']);
 const kinds = ['PAYMENT_REVERSAL', 'REFUND', 'CASH_OUT'];
@@ -248,7 +249,7 @@ function appendCashOut(state, terms, context, request = null) {
 }
 function cancelUnpaidOrder(state, data, context) {
   requireTrustedPermission(context, 'order.cancel');
-  exact(data, ['order', 'reason'], ['order', 'reason']);
+  exact(data, ['order', 'reason', 'restoreMode', 'restoreItems'], ['order', 'reason']);
   if (!text(data.reason, 300)) throw new BusinessRejection('A cancellation reason is required');
   const matches = rows(state.orders).filter(o => o.id === data.order);
   if (matches.length !== 1) fail();
@@ -260,6 +261,8 @@ function cancelUnpaidOrder(state, data, context) {
   if (requests(state).some(r => r.orderId === order.id && !['\u5df2\u9a73\u56de', '\u5df2\u6267\u884c'].includes(r.status)) ||
       rows(order.giftRequests).some(r => !['\u5df2\u6279\u51c6', '\u5df2\u9a73\u56de'].includes(r.status)))
     throw new BusinessRejection('Unfinished order request prevents cancellation');
+  const restoreMode = Object.hasOwn(data,'restoreMode') ? data.restoreMode : 'none';
+  const restoreItems = cancellationStockPlan(state,order,restoreMode,data.restoreItems);
   const owners = rows(state.rooms).filter(r => r.order === order.id);
   if (order.kind === 'retail') {
     if (order.room !== null || owners.length) fail();
@@ -278,7 +281,9 @@ function cancelUnpaidOrder(state, data, context) {
       if (current.length !== 1 || room.status !== '\u8425\u4e1a\u4e2d') fail();
     }
   } else fail();
-  order.cancellation = { cancellationId: uniqueId(state), orderId: order.id, reason: data.reason,
+  const cancellationId = uniqueId(state);
+  for (const item of restoreItems) recordInventoryChange(state,item.productId,item.quantity,'撤单恢复库存',context.dbNow,{orderId:order.id,cancellationId}, {mode:'trusted',context});
+  order.cancellation = { cancellationId, orderId: order.id, reason: data.reason, restoreMode, restoreItems,
     actualActorPrincipalId: context.principalId, occurredAt: context.dbNow, status: 'CANCELLED' };
   order.status = '\u5df2\u64a4\u5355';
 }

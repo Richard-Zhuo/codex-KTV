@@ -51,7 +51,7 @@ function simpleRows(title, items, render) {
 const errorMessages = Object.freeze({
   unauthenticated: '登录已失效，请重新登录。',
   authorization_denied: '当前账号没有权限执行该操作；权限以服务器判定为准。',
-  csrf_denied: '会话校验失败，请重新读取服务器状态。',
+  csrf_denied: '会话校验失败，请点击刷新。',
   business_rejection: '该事项不再满足处理条件，请核对最新状态。',
   revision_conflict: '事项已被他人修改，已重新读取状态；本次审批不会自动重试。',
   idempotency_conflict: '操作标识与原请求不一致，请停止重试并核对记录。',
@@ -82,7 +82,7 @@ function dashboard(model, { flowStatus, lastError } = {}) {
   const view = snapshot.view;
   if (!view || !view.dashboard || !Array.isArray(view.rooms) ||
       !Array.isArray(view.reviewQueue)) {
-    return '<main><section class="panel"><h1>无法安全显示后台数据</h1><p>请重新读取服务器状态。</p></section></main>';
+    return '<main><section class="panel"><h1>无法安全显示后台数据</h1><p>请点击刷新。</p></section></main>';
   }
   const stale = model.phase !== 'ready' || model.stale;
   const writable = !stale && (flowStatus?.phase ?? 'idle') === 'idle';
@@ -105,7 +105,7 @@ function dashboard(model, { flowStatus, lastError } = {}) {
     simpleRows('目录维护', view.catalog.products, item =>
       `<article class="panel"><b>${escapeAdminText(item.name)}</b>${line('商品标识', item.id)}${line('状态', item.active === false ? '已停用' : '启用')}</article>`) : '';
   return `<main id="main"><div class="connection"><span class="online-dot"></span>${stale ?
-    '后台状态待重新确认' : '已连接正式后台'}<span>服务器版本 ${escapeAdminText(snapshot.revision)}</span></div>${notice}${commandNotice(flowStatus, lastError)}<section class="panel"><p class="eyebrow">正式系统后台</p><h1>经营概览</h1><p class="muted">当前账号 ${escapeAdminText(session.principalId)}</p><div class="split"><p>房间 ${escapeAdminText(counts.roomCount)} · 营业中 ${escapeAdminText(counts.occupiedRooms)} · 异常 ${escapeAdminText(counts.issueRooms)}</p><p>待审批 ${escapeAdminText(counts.pendingReviews)}</p></div>${counts.orderCount === undefined ? '' : line('可见订单', counts.orderCount)}</section><button class="quiet" type="button" data-action="adminRefresh">重新读取服务器状态</button>${reviews}${rooms}${orders}${expenses}${procurements}${incidents}${catalog}${operationalSummary(view.operations)}</main>`;
+    '后台状态待重新确认' : '已连接正式后台'}<span>服务器版本 ${escapeAdminText(snapshot.revision)}</span></div>${notice}${commandNotice(flowStatus, lastError)}<section class="panel"><p class="eyebrow">正式系统后台</p><div class="page-title-row"><h1>经营概览</h1><button class="secondary" type="button" data-action="adminRefresh">刷新</button></div><p class="muted">当前账号 ${escapeAdminText(session.principalId)}</p><div class="split"><p>房间 ${escapeAdminText(counts.roomCount)} · 营业中 ${escapeAdminText(counts.occupiedRooms)} · 异常 ${escapeAdminText(counts.issueRooms)}</p><p>待审批 ${escapeAdminText(counts.pendingReviews)}</p></div>${counts.orderCount === undefined ? '' : line('可见订单', counts.orderCount)}</section>${reviews}${rooms}${orders}${expenses}${procurements}${incidents}${catalog}${operationalSummary(view.operations)}</main>`;
 }
 
 function operationalSummary(value){

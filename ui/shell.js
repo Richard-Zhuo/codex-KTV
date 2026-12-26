@@ -21,7 +21,21 @@ function persist(next) { if (ctx.formalEnabled) throw new TypeError('Server snap
 function toast(text) { const el = document.querySelector('#toast'); el.textContent = text; el.classList.add('show'); clearTimeout(toast.timer); toast.timer=setTimeout(()=>el.classList.remove('show'),4500); }
 
 const parents = [];
-let currentDialog, rendering, observedModal;
+let currentDialog, rendering, observedModal, scrollLock;
+function lockDialogScroll(){
+  if(scrollLock||!globalThis.document?.body?.style)return;
+  const body=document.body, y=globalThis.window?.scrollY??0, x=globalThis.window?.scrollX??0;
+  const keys=['position','top','left','width','overflow'];
+  scrollLock={body,x,y,styles:Object.fromEntries(keys.map(k=>[k,body.style[k]]))};
+  Object.assign(body.style,{position:'fixed',top:-y+'px',left:-x+'px',width:'100%',overflow:'hidden'});
+  document.documentElement?.classList?.add('dialog-scroll-locked');
+}
+function unlockDialogScroll(){
+  if(!scrollLock)return;
+  const {body,x,y,styles}=scrollLock;scrollLock=null;
+  Object.assign(body.style,styles);document.documentElement?.classList?.remove('dialog-scroll-locked');
+  globalThis.window?.scrollTo?.(x,y);
+}
 
 function clearDialogs() {
   parents.length = 0;
@@ -60,7 +74,7 @@ function openDialog(title, content, submitLabel, action, hidden={}) {
     clearDialogs();
     observedModal = modal;
     modal.addEventListener?.('close', () => {
-      if (ctx.modal === modal && !modal.open) clearDialogs();
+      if (!modal.open) { unlockDialogScroll(); if(ctx.modal === modal) clearDialogs(); }
     });
   }
   if (!modal.open) clearDialogs();
@@ -71,7 +85,7 @@ function openDialog(title, content, submitLabel, action, hidden={}) {
   currentDialog = { draw: rendering, state: ctx.state };
   const back = parents.length ? btn('← 返回','dialogBack','','quiet') : '';
   ctx.modal.innerHTML = `${ctx.formalEnabled ? '' : '<div class="dialog-demo">演示数据 · 不产生真实收款</div>'}<header class="dialog-head">${back}<h2 id="modal-title">${title}</h2>${btn('关闭','close','','quiet')}</header><form data-form="${action || ''}">${Object.entries(hidden).map(([k,v])=>`<input type="hidden" name="${k}" value="${esc(v)}">`).join('')}${content}<p class="form-error" role="alert"></p>${submitLabel?`<button class="primary full" type="submit">${submitLabel}</button>`:''}</form>`;
-  if (!modal.open) modal.showModal();
+  if (!modal.open) { modal.showModal(); lockDialogScroll(); }
 }
 
 async function commit(action, data, key) {
@@ -82,7 +96,7 @@ async function commit(action, data, key) {
       if (ctx.modal.open) ctx.modal.close();
       ctx.formal.lastError = outcome.error ?? null;
       render();
-      toast(action==='open' && outcome.result?.result?.businessState==='OPENING' ? '开房申请已保存，正在确认设备；请勿重复开房' : outcome.refreshed ? '已由服务器确认并重新读取门店状态' :
+      toast(action==='open' && outcome.result?.result?.businessState==='OPENING' ? '开房申请已保存，正在确认设备；请勿重复开房' : outcome.refreshed ? '已更新' :
         '写入结果已确认，正在重新读取门店状态');
       return outcome;
     } catch (error) {
@@ -112,7 +126,7 @@ function renderFormal() {
   const sections = ctx.formal.workspace.sections;
   const grants = new Set(ctx.formal.session.permissionIds);
   const available = {
-    rooms: sections.rooms || ['refundPayment','reversePayment','cancelOrder'].some(a=>ctx.formal.workspace.financial?.capabilities?.[a]?.allowed), retail: grants.has('retail.sale'),
+    rooms: sections.rooms || ['refundPayment','cancelOrder'].some(a=>ctx.formal.workspace.financial?.capabilities?.[a]?.allowed), retail: grants.has('retail.sale'),
     deposits: sections.deposits,
     tasks: sections.financial || sections.roomIssueReviews || sections.inventoryReviews ||
       sections.incidents || sections.expenses || sections.orders,
@@ -130,7 +144,7 @@ function renderFormal() {
   try { content = pages[ctx.page](); ctx.formal.renderFailed = false; }
   catch {
     ctx.formal.renderFailed = true;
-    content = '<section class="panel"><h1>暂时无法安全显示营业数据</h1><p>请重新读取服务器状态。当前停止业务写入。</p></section>';
+    content = '<section class="panel"><h1>暂时无法安全显示营业数据</h1><p>请点击刷新。当前停止业务写入。</p></section>';
   }
   const flow = ctx.formal.flow.getStatus();
   const model = ctx.formal.state.getState();
@@ -158,11 +172,13 @@ function renderFormal() {
       ? '<p class="notice" role="alert">无法安全读取或保存待确认操作记录。已停止新的业务写入，请先恢复本标签页的会话存储。</p>'
     : flow.phase === 'refresh-needed'
       ? '<p class="notice" role="alert">服务器已接收操作，但最新状态尚未读取。请先重新读取。</p>' +
-        btn('重新读取服务器状态', 'formalRefreshKnown')
+        btn('刷新', 'formalRefreshKnown')
       : error ? `<p class="notice" role="alert">${label(error)}${error.requestId ? ` 查询编号：${esc(error.requestId)}` : ''}</p>` : '';
-  const connection = writable ? '已连接正式营业状态' :
+  content = content.replace(/<h1>([\s\S]*?)<\/h1>/, (_,title)=>'<div class="page-title-row"><h1>'+title+'</h1>'+btn('刷新','formalRefresh','','secondary')+'</div>');
+  const online = writable && !model.stale && navigator.onLine;
+  const connectionWarning = online ? '' :
     model.stale || !navigator.onLine ? '连接中断 · 历史快照只读' : '正在确认服务器状态 · 暂停写入';
-  ctx.app.innerHTML = `<header class="topbar"><a class="brand" href="/" data-action="home"><span class="brand-mark">金</span><span>金碧辉煌<small>KTV · 门店运营</small></span></a><div class="header-actions"><span class="identity"><span class="avatar">${esc(currentUser().name.slice(0,1))}</span>${esc(currentUser().name)}</span><button class="secondary" data-action="formalLogout">退出登录</button></div></header><main id="main"><div class="connection"><span class="online-dot"></span>${connection}<span>${date(ctx.state.clock)} · 版本 ${esc(model.snapshot.revision)}</span></div>${notice}<button class="quiet" data-action="formalRefresh">重新读取服务器状态</button>${content}</main><nav class="bottom-nav" aria-label="营业导航">${navigation.map(([id,name]) => `<button data-action="nav" data-page="${id}" class="${ctx.page===id?'selected':''}" ${ctx.page===id?'aria-current="page"':''}>${name}</button>`).join('')}</nav>`;
+  ctx.app.innerHTML = `<header class="topbar"><a class="brand formal-brand" href="/" data-action="home"><span class="brand-mark">金</span><span><span class="brand-name-row">金碧辉煌${online?'<span class="brand-online"><span class="brand-online-dot" aria-hidden="true"></span>在线</span>':''}</span><small>KTV · 门店运营</small></span></a><div class="header-actions formal-header-actions"><span class="header-version">${date(ctx.state.clock)} · 版本 ${esc(model.snapshot.revision)}</span><div class="header-account"><span class="identity"><span class="avatar">${esc(currentUser().name.slice(0,1))}</span>${esc(currentUser().name)}</span><button class="secondary" data-action="formalLogout">退出登录</button></div></div></header><main id="main">${connectionWarning?'<div class="connection connection-warning" role="alert">'+connectionWarning+'</div>':''}${notice}${content}</main><nav class="bottom-nav" aria-label="营业导航">${navigation.map(([id,name]) => `<button data-action="nav" data-page="${id}" class="${ctx.page===id?'selected':''}" ${ctx.page===id?'aria-current="page"':''}>${name}</button>`).join('')}</nav>`;
 }
 
 function render() {
