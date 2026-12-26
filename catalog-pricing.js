@@ -5,7 +5,7 @@ export const PRICE_CATEGORIES = Object.freeze(['ORDINARY_BEER', 'PREMIUM_BEER', 
 // One-time v1 catalog classification by stable ID, never by display name or
 // historical transaction price. Unknown/custom products require explicit setup.
 const legacyCategories = Object.freeze(Object.fromEntries([
-  ...['bw', 'xl', 'qd', 'redqd'].map(id => [id, 'ORDINARY_BEER']),
+  ...['bw', 'xl', 'qd', 'xl_white', 'xl_green', 'redqd'].map(id => [id, 'ORDINARY_BEER']),
   ...['lm', 'lm_can', 'jbw'].map(id => [id, 'PREMIUM_BEER']),
   ...['drink0', 'drink1', 'drink2', 'drink3'].map(id => [id, 'BEVERAGE'])
 ]));

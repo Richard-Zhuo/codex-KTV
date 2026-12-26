@@ -78,7 +78,7 @@ for (const action of INVENTORY_REVIEW_ACTIONS) {
         for (const field of ['inventory', 'consumables', 'ledger', 'notices']) assert.deepEqual(head.state[field], f.state[field]);
       }
       for (const field of ['orders', 'rooms', 'user', 'clock', 'permissions', 'capabilities', 'administrator']) assert.deepEqual(head.state[field], f.state[field]);
-      assert.equal(head.state.inventory.qd.count, null); assert.equal(head.state.orders[0].room, null);
+      assert.equal(head.state.inventory.xl_green.count, null); assert.equal(head.state.orders[0].room, null);
       assert.equal(head.operationResults.get(cmd.operationKey).actorId, INVENTORY_REVIEWER); assert.equal(head.audit[0].actorId, INVENTORY_REVIEWER);
       assert.deepEqual(f.events, ['head', 'account', 'session', 'grants', 'db-now', 'operation', 'transact']);
     }
@@ -111,10 +111,10 @@ for (const action of INVENTORY_REVIEW_ACTIONS) {
       applicant: INVENTORY_APPLICANT, selfReview: false, approver: 'administrator', permissions: ['review.self'] }), self.credential), denied); await noEffects(self);
     const f = fixture(), cmd = inventoryReviewCommand(action, 'fake', 0, { submittedBy: 'fake', submittedByPrincipalId: INVENTORY_REVIEWER,
       applicant: INVENTORY_REVIEWER, selfReview: true, approver: 'fake', actorId: 'fake', principalId: 'fake', permissions: ['*'], role: 'administrator',
-      decidedByPrincipalId: 'fake', reviewedBy: 'fake', reviewedByPrincipalId: 'fake', clock: '1900-01-01', count: 999, after: 999, before: 999, openedAfter: 999, product: 'qd' });
+      decidedByPrincipalId: 'fake', reviewedBy: 'fake', reviewedByPrincipalId: 'fake', clock: '1900-01-01', count: 999, after: 999, before: 999, openedAfter: 999, product: 'xl_green' });
     assert.equal((await f.app.execute(cmd, f.credential)).status, 'committed'); const head = await f.memory.read(), review = inventoryReview(head.state);
     assert.equal(review.selfReviewAuthorized, false); assert.equal(review.decidedByPrincipalId, INVENTORY_REVIEWER); assert.equal(review.decidedBy, null); assert.equal(review.decidedAt, dbNow);
-    assert.equal(review.after, 17); assert.equal(review.product, 'bw'); assert.equal(head.state.inventory.qd.count, null);
+    assert.equal(review.after, 17); assert.equal(review.product, 'bw'); assert.equal(head.state.inventory.xl_green.count, null);
     assert.equal(head.state.inventory.bw.count, action === 'approveInventory' ? 17 : null);
   });
 
@@ -153,7 +153,7 @@ for (const action of INVENTORY_REVIEW_ACTIONS) {
   test(action + ': original missing/processed/drift/reject-note rules remain terminal with no partial state', async () => {
     for (const kind of ['drink', 'consumable']) {
       const cases = [[() => {}, { request: 999 }], [s => inventoryReview(s).status = '已批准', {}],
-        ...(action === 'approveInventory' ? [[s => reviewBalance(s, kind).count = 0, {}], [s => { if (kind === 'consumable') delete s.consumables.cons_nuts; else delete s.inventory.bw; }, {}],
+        ...(action === 'approveInventory' ? [[s => reviewBalance(s, kind).count = 0, {}], [s => { if (kind === 'consumable') delete s.consumables.cons_tissue; else delete s.inventory.bw; }, {}],
           ...(kind === 'consumable' ? [[s => reviewBalance(s, kind).opened = 4, {}]] : [])] : [[() => {}, { decisionNote: '  ' }]])];
       for (const [prepare, payload] of cases) {
         const f = fixture({ kind, prepare }), cmd = inventoryReviewCommand(action, 'business', 0, payload), result = await f.app.execute(cmd, f.credential);

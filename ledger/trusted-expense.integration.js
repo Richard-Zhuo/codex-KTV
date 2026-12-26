@@ -32,7 +32,7 @@ export async function testTrustedExpense({ t, pool, setup, auth, table, provisio
       assert.deepEqual(actual.head.state.expenses.slice(0,-1), original.expenses);
       for (const field of ['orders','rooms','inventory','consumables','ledger','procurements','user','clock','permissions','capabilities','administrator'])
         assert.deepEqual(actual.head.state[field], original[field], field);
-      assert.equal(actual.head.state.orders[0].room, null); assert.equal(actual.head.state.inventory.qd.count, null); assert.equal(actual.head.state.inventory.bw.count, 0);
+      assert.equal(actual.head.state.orders[0].room, null); assert.equal(actual.head.state.inventory.xl_green.count, null); assert.equal(actual.head.state.inventory.bw.count, 0);
       assert.equal(actual.operations.length, 1); assert.equal(actual.audit.length, 1); assert.equal(actual.operations[0].actor_principal_id, login.principalId);
       assert.deepEqual(actual.operations[0].terminal_result, result); assert.equal(actual.audit[0].actor_principal_id, login.principalId); assert.equal(actual.audit[0].action, 'expense');
       const locks = [run.calls.findIndex(c => c.kind === 'begin'), sqlAt(run,'ledger_heads','FOR UPDATE'), sqlAt(run,'auth_accounts','FOR UPDATE'),

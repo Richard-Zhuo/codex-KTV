@@ -6,7 +6,7 @@ export const creditCommand = (key='first',revision=0,changes={}) => ({
 });
 export const creditOrder = state => state.orders.find(order=>order.id==='synthetic-credit-order');
 export function seedTrustedCredit(state) {
-  state.serial=1000;state.inventory.qd.count=null;state.inventory.bw.count=0;
+  state.serial=1000;state.inventory.xl_green.count=null;state.inventory.bw.count=0;
   state.rooms[0].status='营业中';state.rooms[0].order='synthetic-credit-order';
   state.orders.push({id:'synthetic-credit-order',kind:'room',room:state.rooms[0].id,status:'营业中',
     time:'2026-01-01T12:00:00Z',packageBaseCents:90000,packageGiftValueCents:10000,

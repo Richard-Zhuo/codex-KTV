@@ -12,7 +12,7 @@ const sqlAt = (run, name, clause) => run.calls.findIndex(call => call.kind === '
   (clause.startsWith('FOR ') ? call.sql.endsWith(clause) : call.sql.startsWith(clause + ' ')));
 const forged = { requestedBy: 'fake', requestedById: 'administrator', submittedBy: 'fake', submittedByPrincipalId: 'fake',
   applicant: 'fake', selfReview: false, approver: 'fake', actorId: 'administrator', principalId: 'fake', permissions: ['gift.approve','review.self'],
-  role: 'administrator', clock: '1900-01-01', decidedByPrincipalId: 'fake', employee: 'fake', product: 'qd', productId: 'qd', halves: 99 };
+  role: 'administrator', clock: '1900-01-01', decidedByPrincipalId: 'fake', employee: 'fake', product: 'xl_green', productId: 'xl_green', halves: 99 };
 
 // No DDL/cleanup ownership: extends only the existing guarded ten-table fixture.
 export async function testTrustedGiftReviews({ t, pool, setup, auth, table, provision, seed, inspect, application,
@@ -56,7 +56,7 @@ export async function testTrustedGiftReviews({ t, pool, setup, auth, table, prov
         for (const field of ['sales','payments','drinks','resolvedComponents','person','recordedBy','creditedEmployeeId','creditedEmployeeNameSnapshot','otherCharges','extras','credit'])
           assert.deepEqual(order[field], giftOrder(before.head.state)[field]);
         assert.equal(total(order), 52900); assert.deepEqual(actual.head.state.orders[0], before.head.state.orders[0]);
-        assert.deepEqual(actual.head.state.rooms, before.head.state.rooms); assert.equal(actual.head.state.inventory.qd.count, null); assert.equal(actual.head.state.inventory.lm.count, 0);
+        assert.deepEqual(actual.head.state.rooms, before.head.state.rooms); assert.equal(actual.head.state.inventory.xl_green.count, null); assert.equal(actual.head.state.inventory.lm_can.count, 0);
         assert.equal(actual.operations.length, 2); assert.equal(actual.audit.length, 2);
         const operation = actual.operations.find(row => row.operation_key === 'decision'), audit = actual.audit.find(row => row.operation_key === 'decision');
         assert.equal(operation.actor_principal_id, reviewer.principalId); assert.deepEqual(operation.terminal_result, result);
@@ -199,7 +199,7 @@ export async function testTrustedGiftReviews({ t, pool, setup, auth, table, prov
       if(action==='approveGift'&&(count===0||count===11)){assert.equal(result.status,'business-rejected');assert.deepEqual(actual.head.state,original);assert.equal(actual.head.revision,0);}
       else { assert.equal(result.status,'committed'); assert.equal(actual.head.state.inventory.bw.count,action==='approveGift'?(count===null?null:0):count);
         if(action==='approveGift')assert.equal(actual.head.state.ledger.at(-1).counted,count!==null); else assert.deepEqual(actual.head.state.ledger,original.ledger); }
-      assert.equal(actual.head.state.inventory.qd.count,null); assert.equal(actual.head.state.inventory.lm.count,0); assert.deepEqual(actual.head.state.orders[0],original.orders[0]);
+      assert.equal(actual.head.state.inventory.xl_green.count,null); assert.equal(actual.head.state.inventory.lm_can.count,0); assert.deepEqual(actual.head.state.orders[0],original.orders[0]);
     }
     const id='gift-review-unmanaged',original=await seedFor(id,undefined,s=>{s.inventory.bw.count=0;s.catalog.products.find(p=>p.id==='bw').inventoryManaged=false;});
     await runFor(id).app.execute(giftReviewCommand('approveGift'),login.credential); const after=await inspect(id);

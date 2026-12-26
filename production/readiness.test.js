@@ -23,6 +23,9 @@ test('production startup rejects invalid or incomplete config before connecting'
 });
 test('catalog readiness reports exact DAY half/dozen, unchanged singles and null inventory',()=>{
   const state=initialState(),before=JSON.stringify(state),r=catalogReadiness(state);
+  assert.equal(r.products.filter(p=>p.inventoryManaged && p.count===null).length,24);
+  assert.equal(Object.keys(state.inventory).length,22);
+  assert.deepEqual(Object.keys(state.consumables),['cons_tissue','cons_straw']);
   for(const p of r.products.filter(p=>p.sellable&&['ORDINARY_BEER','BEVERAGE','PREMIUM_BEER'].includes(p.priceCategory))) {
     const dozen=p.priceCategory==='PREMIUM_BEER'?12000:10000;
     assert.equal(p.day.find(o=>o.id==='dozen').priceCents,dozen);assert.equal(p.day.find(o=>o.id==='half').priceCents,dozen/2);

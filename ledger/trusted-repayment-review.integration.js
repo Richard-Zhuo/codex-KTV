@@ -42,7 +42,7 @@ export async function testTrustedRepaymentReviews({t,pool,setup,auth,table,provi
     for(const field of ['amount','name','phone','note','person','submittedByPrincipalId','approver','submittedAt','due','decidedByPrincipalId','decisionBy','decisionAt'])assert.deepEqual(order.credit[field],before.credit[field]);
     for(const field of ['sales','otherCharges','creditHistory','time','openedBy','reservedBy'])assert.deepEqual(order[field],before[field]);
     for(const field of ['rooms','inventory','consumables','ledger','serial','user','clock','permissions','capabilities','administrator'])assert.deepEqual(actual.head.state[field],original[field]);
-    assert.deepEqual(actual.head.state.orders[0],original.orders[0]);assert.equal(actual.head.state.orders[0].room,null);assert.equal(actual.head.state.inventory.qd.count,null);assert.equal(actual.head.state.inventory.bw.count,0);
+    assert.deepEqual(actual.head.state.orders[0],original.orders[0]);assert.equal(actual.head.state.orders[0].room,null);assert.equal(actual.head.state.inventory.xl_green.count,null);assert.equal(actual.head.state.inventory.bw.count,0);
     assert.equal(actual.operations.length,1);assert.deepEqual(actual.operations[0].terminal_result,result);assert.equal(actual.operations[0].actor_principal_id,login.principalId);
     assert.equal(actual.audit.length,1);assert.equal(actual.audit[0].actor_principal_id,login.principalId);assert.equal(actual.audit[0].action,action);
     const sequence=[run.calls.findIndex(c=>c.kind==='begin'),sqlAt(run,'ledger_heads','FOR UPDATE'),sqlAt(run,'auth_accounts','FOR UPDATE'),sqlAt(run,'auth_sessions','FOR UPDATE'),

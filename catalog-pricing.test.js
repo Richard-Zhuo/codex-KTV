@@ -4,7 +4,7 @@ import { cloneCatalog, findProduct, mergeCatalog } from './catalog.js';
 import { pricedSaleOptions, priceCategory } from './catalog-pricing.js';
 import { DAY_PRICE_PLAN, EXISTING_PRICE_PLAN } from './shared/business-session.js';
 import { migrateLegacyOrderPricing } from './migrations.js';
-for(const [id,cents] of [['bw',10000],['xl',10000],['lm',12000],['lm_can',12000],['drink0',10000],['drink3',10000]])
+for(const [id,cents] of [['bw',10000],['xl_white',10000],['xl_green',10000],['redqd',10000],['lm_can',12000],['jbw',12000],['drink0',10000],['drink3',10000]])
  test('DAY stable category dozen price '+id,()=>{
   const p=findProduct(cloneCatalog(),id);p.name='Renamed arbitrary product';
   const options=pricedSaleOptions(p,DAY_PRICE_PLAN);

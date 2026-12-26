@@ -41,7 +41,7 @@ test('C1 blocks ledger drift, impossible money and inventory',()=>{
  f.state.orders.push({id:1,kind:'retail',room:null,status:'open',payments:[{amount:10}],
   packageBaseCents:0,sales:[],otherCharges:[]});f.update();
  assert.ok(codes(checkCutoverCandidate(f.data,f.manifest)).includes('C1_MONEY_MISMATCH'));
- f.state.orders=[];f.state.inventory.qd.count=-1;f.update();
+ f.state.orders=[];f.state.inventory.xl_green.count=-1;f.update();
  assert.ok(codes(checkCutoverCandidate(f.data,f.manifest)).includes('RECOVERY_INVENTORY_COUNT'));
 });
 test('C1 blocks credit, rounding and critical attribution contradictions',()=>{

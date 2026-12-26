@@ -2,15 +2,15 @@
 export function seedTrustedExchange(state) {
   state.serial = 1000;
   state.rooms[0].status = '营业中'; state.rooms[0].order = 'synthetic-exchange-room';
-  state.inventory.lm.count = 50; state.inventory.bw.count = 50;
-  state.inventory.soda0.count = 20; state.inventory.qd.count = null; state.inventory.water.count = 0;
+  state.inventory.lm_can.count = 50; state.inventory.bw.count = 50;
+  state.inventory.soda0.count = 20; state.inventory.xl_green.count = null; state.inventory.water.count = 0;
   state.ledger.push({ id: 900, product: 'bw', delta: -12, counted: true,
     person: 'Historical Actor', time: '2026-01-01T12:00:00Z' });
   state.orders.push({ id: 'synthetic-exchange-room', kind: 'room', room: 'V01', status: '营业中',
     time: '2026-01-01T12:00:00Z', person: 'Historical Employee', recordedBy: 'Historical Actor',
     creditedEmployeeId: '10000000-0000-4000-8000-000000000001',
     packageBaseCents: 29000, packageGiftValueCents: 0, packageNameSnapshot: 'Historical Package',
-    drinks: [{ id: 501, product: 'lm', productId: 'lm', productNameSnapshot: 'Historical Opening Beer',
+    drinks: [{ id: 501, product: 'lm_can', productId: 'lm_can', productNameSnapshot: 'Historical Opening Beer',
       baseUnitSnapshot: '支', count: 20, baseQuantity: 20, totalBaseQuantity: 20, referenceValueCents: null }],
     sales: [{ id: 600, product: 'bw', productId: 'bw', productNameSnapshot: 'Historical Sale Beer',
       saleOptionNameSnapshot: 'Historical Dozen', pricePerSaleUnitCents: null, amountCents: 11800,
@@ -20,7 +20,7 @@ export function seedTrustedExchange(state) {
       referenceValueCents: 5900, source: 'Historical Approved Gift',
       drinks: [{ id: 701, product: 'bw', productId: 'bw', productNameSnapshot: 'Historical Bonus Beer', baseUnitSnapshot: '支', count: 6 }] }],
     giftRequests: [{ id: 710, status: '已批准', requestedBy: 'Historical Applicant', decidedBy: 'Historical Approver' }],
-    resolvedComponents: [{ productId: 'lm', productNameSnapshot: 'Historical Opening Beer', totalBaseQuantity: 20 }],
+    resolvedComponents: [{ productId: 'lm_can', productNameSnapshot: 'Historical Opening Beer', totalBaseQuantity: 20 }],
     otherCharges: [{ id: 800, category: '其他', amount: 300, person: 'Historical Actor' }],
     extras: [{ product: 'fruit', count: 1, served: true }], exchanges: [],
     payments: [{ method: '现金', amount: 100 }, { method: '微信', amount: 200 }], credit: null });

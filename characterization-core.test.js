@@ -59,8 +59,8 @@ test('盘点调整审核前不改库存，重复盘点同一商品被拦截', ()
   assert.equal(s.inventory.bw.count, 30);
   // 审核期间库存发生变化 → 批准被拒
   s.user = 'wife';
-  s = apply(s, 'stock', { product: 'qd', count: 10, reason: '盘点' });
-  s.inventory.qd.count = 99; // 模拟审核期间另一渠道变化
+  s = apply(s, 'stock', { product: 'xl_green', count: 10, reason: '盘点' });
+  s.inventory.xl_green.count = 99; // 模拟审核期间另一渠道变化
   s.user = 'shaoBoss';
   assert.throws(() => apply(s, 'approveInventory', { request: s.inventoryReviews.at(-1).id }), /库存已经变化/);
 });

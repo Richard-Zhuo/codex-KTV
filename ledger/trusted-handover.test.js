@@ -73,7 +73,7 @@ test('handover: crossing noon does not reset cash or rewrite payment occurredAt'
 
 test('handover: wine deposit/withdraw and cash-labelled expenses/procurements do not invent drawer movements',async()=>{
  const f=handoverFixture();await f.app.execute(handoverCommand('bootstrap'),f.credential);
- await f.app.execute({operationKey:'wine-in',expectedRevision:1,action:'deposit',payload:{name:'Synthetic customer',room:f.state.rooms[0].id,product:'qd',count:3}},f.credential);
+ await f.app.execute({operationKey:'wine-in',expectedRevision:1,action:'deposit',payload:{name:'Synthetic customer',room:f.state.rooms[0].id,product:'xl_green',count:3}},f.credential);
  const deposit=(await f.memory.read()).state.deposits.at(-1);
  await f.app.execute({operationKey:'wine-out',expectedRevision:2,action:'withdraw',payload:{id:deposit.id,identity:'Synthetic customer',count:1}},f.credential);
  const details={date:'2026-10-05',amount:5000,method:'现金',nature:'一次性支出',description:'Funding source unproven'};

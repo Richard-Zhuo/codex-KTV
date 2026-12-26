@@ -18,7 +18,7 @@ export async function testRoomControl({t,pool,setup,auth,provision,seed,inspect,
   const [[clock]]=await setup.query("SELECT DATE_FORMAT(UTC_TIMESTAMP(6), '%Y-%m-%dT%H:%i:%s.%fZ') AS now,HOUR(UTC_TIMESTAMP()) AS hour");
   let offset=15-Number(clock.hour);if(offset>14)offset-=24;if(offset< -12)offset+=24;
   const timeZone='Etc/GMT'+(offset===0?'':offset>0?'-'+offset:'+'+(-offset));
-  await seed(ledgerId,state=>{state.rooms[0].order='device-order';state.rooms[0].status='营业中';state.inventory.bw.count=state.inventory.lm.count=state.inventory.drink0.count=100;
+  await seed(ledgerId,state=>{state.rooms[0].order='device-order';state.rooms[0].status='营业中';state.inventory.bw.count=state.inventory.lm_can.count=state.inventory.drink0.count=100;
    state.orders.push({id:'device-order',kind:'room',room:'V01',status:'营业中',sales:[],payments:[],otherCharges:[],businessSession:businessSessionFor(clock.now,{timeZone})});});
   const gateway=new FakeKtvRoomControlGateway({online,open,outcomes});
   const invoke=gateway.invoke.bind(gateway);
@@ -50,8 +50,8 @@ export async function testRoomControl({t,pool,setup,auth,provision,seed,inspect,
    bindEmployeeResolver:createMySqlEmployeeStore({pool,database}).bindEmployeeResolver});
   const app=createTrustedLedgerApplication({store});
   const request={operationKey:'day-price',expectedRevision:0,action:'sale',payload:{order:'device-order',creditedEmployeeId:employee.employeeId,
-   items:[{product:'bw',spec:'half',count:1},{product:'drink0',spec:'half',count:1},{product:'lm',spec:'half',count:1},
-    {product:'bw',spec:'dozen',count:1},{product:'drink0',spec:'dozen',count:1},{product:'lm',spec:'dozen',count:1}]}};
+   items:[{product:'bw',spec:'half',count:1},{product:'drink0',spec:'half',count:1},{product:'lm_can',spec:'half',count:1},
+    {product:'bw',spec:'dozen',count:1},{product:'drink0',spec:'dozen',count:1},{product:'lm_can',spec:'dozen',count:1}]}};
   assert.equal((await app.execute(request,f.login.credential)).status,'committed');
   const actual=await inspect(f.ledgerId),order=actual.head.state.orders.at(-1);
   assert.deepEqual(order.sales.map(l=>l.pricePerSaleUnitCents),[5000,5000,6000,10000,10000,12000]);

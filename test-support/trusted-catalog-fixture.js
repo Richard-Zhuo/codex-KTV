@@ -25,7 +25,7 @@ export function seedCatalogHistory(state) {
       sales: [{ ...line, productNameSnapshot: null, saleOptionNameSnapshot: null, pricePerSaleUnitCents: null, snapshotStatus: 'legacy' }],
       payments: [{ id: 'retail-cash', method: '现金', amount: 100 }, { id: 'retail-wechat', method: '微信', amount: 200 }] }
   ];
-  state.inventory.bw.count = 0; state.inventory.qd.count = null;
+  state.inventory.bw.count = 0; state.inventory.xl_green.count = null;
 }
 export function invalidCatalogPayloads(action) {
   const payload = catalogTestPayload(action);

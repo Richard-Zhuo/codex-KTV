@@ -166,11 +166,11 @@ test('前测·存取酒矩阵：一次多酒、身份核对、超量拦截与失
   // 手机号格式校验
   assert.throws(() => apply(s, 'deposit', { room: '333', phone: '1380000', items: [{ product: 'bw', count: 2 }] }), /11位手机号/);
   // 一次存两种酒共用同一 group，保存名称快照
-  s = apply(s, 'deposit', { room: '333', phone: '13800001234', name: '王生', items: [{ product: 'bw', count: 6 }, { product: 'lm', count: 3 }] });
+  s = apply(s, 'deposit', { room: '333', phone: '13800001234', name: '王生', items: [{ product: 'bw', count: 6 }, { product: 'lm_can', count: 3 }] });
   assert.equal(s.deposits.length, 2);
   assert.equal(new Set(s.deposits.map(d => d.group)).size, 1);
   assert.equal(s.deposits[0].initial, 6);
-  assert.equal(s.deposits[1].productNameSnapshot, s.catalog.products.find(p => p.id === 'lm').name);
+  assert.equal(s.deposits[1].productNameSnapshot, s.catalog.products.find(p => p.id === 'lm_can').name);
   // 存酒不扣商品库存
   assert.equal(s.inventory.bw.count, 1000);
   // 取酒身份核对：手机尾号 4 位

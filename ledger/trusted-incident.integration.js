@@ -35,7 +35,7 @@ export async function testTrustedIncident({ t, pool, setup, auth, table, provisi
       assert.equal(Object.hasOwn(run.context(), 'creditedEmployeeId'), false); assert.equal(run.context().policyAttributesConfigured, false);
       const expected = structuredClone(original); expected.serial++; expected.incidents.push(row); expected.processed.push('first');
       assert.deepEqual(actual.head.state, expected); assert.equal(actual.head.state.orders[0].room, null);
-      assert.equal(actual.head.state.inventory.bw.count, 0); assert.equal(actual.head.state.inventory.qd.count, null);
+      assert.equal(actual.head.state.inventory.bw.count, 0); assert.equal(actual.head.state.inventory.xl_green.count, null);
       assert.equal(actual.head.revision, 1); assert.equal(actual.operations.length, 1); assert.equal(actual.audit.length, 1);
       assert.equal(actual.operations[0].actor_principal_id, login.principalId); assert.equal(actual.audit[0].actor_principal_id, login.principalId);
       const order = [run.calls.findIndex(c => c.kind === 'begin'), sqlAt(run, 'ledger_heads', 'FOR UPDATE'),

@@ -101,12 +101,12 @@ for (const action of GIFT_REVIEW_ACTIONS) {
     const f = fixture(); await f.app.execute(giftReviewCommand(action, 'fake', 0, { requestedBy: 'fake', requestedById: 'administrator',
       submittedBy: 'fake', submittedByPrincipalId: GIFT_REVIEWER, applicant: GIFT_REVIEWER, selfReview: true, approver: 'fake',
       actorId: 'fake', principalId: 'fake', permissions: ['*'], role: 'administrator', clock: '1900-01-01', decidedByPrincipalId: 'fake',
-      halves: 99, product: 'qd', productId: 'qd', totalBaseQuantity: 999, employee: 'fake' }), f.credential);
+      halves: 99, product: 'xl_green', productId: 'xl_green', totalBaseQuantity: 999, employee: 'fake' }), f.credential);
     const head = await f.memory.read(), request = giftReview(head.state);
     assert.equal(request.submittedByPrincipalId, GIFT_APPLICANT); assert.equal(request.selfReviewAuthorized, false);
     assert.equal(request.decidedByPrincipalId, GIFT_REVIEWER); assert.equal(request.decidedBy, null); assert.equal(request.decidedAt, dbNow);
     assert.equal(request.requestedBy, 'Applicant Display Snapshot'); assert.equal(request.product, 'bw'); assert.equal(request.halves, 2);
-    assert.equal(head.state.inventory.bw.count, action === 'approveGift' ? 38 : 50); assert.equal(head.state.inventory.qd.count, null);
+    assert.equal(head.state.inventory.bw.count, action === 'approveGift' ? 38 : 50); assert.equal(head.state.inventory.xl_green.count, null);
   });
 
   test(action + ': legacy missing/invalid principal is denied without guessing from names/demo IDs/employees/payload', async () => {

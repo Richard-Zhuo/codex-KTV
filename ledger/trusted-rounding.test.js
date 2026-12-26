@@ -76,7 +76,7 @@ for(const difference of [0,500,999,1000,1001]) test('settle ordinary boundary '+
   assert.equal(order.status,difference>1000?'营业中':'已结账');
   assert.equal(head.state.rooms[0].status,difference>1000?'营业中':'待清洁');
   assert.equal(outstanding(order),difference>1000?difference:0);
-  assert.deepEqual(order.sales,paymentOrder(f.state).sales);assert.equal(head.state.inventory.qd.count,null);assert.equal(head.state.inventory.bw.count,0);
+  assert.deepEqual(order.sales,paymentOrder(f.state).sales);assert.equal(head.state.inventory.xl_green.count,null);assert.equal(head.state.inventory.bw.count,0);
 });
 for(const difference of [999,1000,1001]) test('settle special difference '+difference+' cents still requires note and review',async()=>{
   const f=fixture(),cmd=settleCommand('special',0,difference,{differenceType:'特殊情况',differenceNote:' Synthetic special reason '});

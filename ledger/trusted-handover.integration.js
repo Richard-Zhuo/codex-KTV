@@ -37,7 +37,7 @@ export async function testTrustedHandover({ t, pool, setup, auth, table, provisi
     assert.equal(h.submittedByPrincipalId, login.principalId); assert.equal(h.occurredAt, run.context().dbNow); assert.equal(h.person, null);
     assert.equal(h.cashBoundary.version, 'cash-fact-set-v2'); assert.deepEqual(actual.head.state.handovers.slice(0,-1), original.handovers);
     assert.deepEqual(actual.head.state.orders, original.orders); assert.equal(actual.head.state.orders[0].room, null);
-    assert.equal(actual.head.state.inventory.bw.count, 0); assert.equal(actual.head.state.inventory.qd.count, null);
+    assert.equal(actual.head.state.inventory.bw.count, 0); assert.equal(actual.head.state.inventory.xl_green.count, null);
     for (const field of ['user','clock','permissions','capabilities','administrator','inventory','catalog']) assert.deepEqual(actual.head.state[field], original[field]);
     assert.equal(actual.operations.length, 1); assert.deepEqual(actual.operations[0].terminal_result, result); assert.equal(actual.audit.length, 1);
     assert.equal(actual.audit[0].actor_principal_id, login.principalId);
@@ -96,7 +96,7 @@ export async function testTrustedHandover({ t, pool, setup, auth, table, provisi
   await t.test('K04 MySQL handover: wine custody and cash-method expense/procurement have no proven drawer effect', async () => {
     const login = await provision(['handover','deposit.manage','expense.create','procurement.create']), id = 'handover-excluded'; await pending(id);
     const run = runFor(id); await run.app.execute(handoverCommand('baseline'),login.credential);
-    await run.app.execute({operationKey:'deposit',expectedRevision:1,action:'deposit',payload:{name:'Synthetic customer',room:'V01',product:'qd',count:3}},login.credential);
+    await run.app.execute({operationKey:'deposit',expectedRevision:1,action:'deposit',payload:{name:'Synthetic customer',room:'V01',product:'xl_green',count:3}},login.credential);
     const deposit = (await inspect(id)).head.state.deposits.at(-1);
     await run.app.execute({operationKey:'withdraw',expectedRevision:2,action:'withdraw',payload:{id:deposit.id,identity:'Synthetic customer',count:1}},login.credential);
     const payload = {date:'2026-10-05',amount:5000,method:'现金',nature:'一次性支出',description:'No drawer funding evidence'};

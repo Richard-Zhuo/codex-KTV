@@ -3,8 +3,8 @@ export const ORDER_ADDITION_TEST_ACTIONS = Object.freeze(['serveExtra', 'otherCh
 export const orderAdditionPermission = action => action === 'serveExtra' ? 'order.serveExtra' : 'order.sale';
 export function seedOrderAdditions(state) {
   state.rooms[0].status = '营业中'; state.rooms[0].order = 'synthetic-room';
-  state.inventory.bw.count = 0; state.inventory.qd.count = null;
-  state.ledger.push({id:900,product:'qd',delta:-2,counted:false,person:'Historical Actor',time:'2026-01-01T12:00:00Z'});
+  state.inventory.bw.count = 0; state.inventory.xl_green.count = null;
+  state.ledger.push({id:900,product:'xl_green',delta:-2,counted:false,person:'Historical Actor',time:'2026-01-01T12:00:00Z'});
   state.orders.push({id:'synthetic-room',kind:'room',room:'V01',status:'营业中',time:'2026-01-01T12:00:00Z',
     packageBaseCents:29000,packageGiftValueCents:0,packageNameSnapshot:'Historical Package',
     person:'Historical Employee',recordedBy:'Historical Actor',

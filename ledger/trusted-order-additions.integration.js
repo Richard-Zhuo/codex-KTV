@@ -50,7 +50,7 @@ export async function testTrustedOrderAdditions({ t, pool, setup, auth, table, p
           expected.serial += 2; additionOrder(expected).otherCharges.push(line); assert.equal(total(order), 45100);
         }
         expected.processed.push('first'); assert.deepEqual(actual.head.state, expected);
-        assert.equal(actual.head.state.inventory.bw.count, 0); assert.equal(actual.head.state.inventory.qd.count, null);
+        assert.equal(actual.head.state.inventory.bw.count, 0); assert.equal(actual.head.state.inventory.xl_green.count, null);
         assert.equal(actual.head.state.orders[0].room, null); assert.deepEqual(order.payments, additionOrder(original).payments);
         assert.equal(actual.operations.length, 1); assert.equal(actual.audit.length, 1);
         assert.equal(actual.operations[0].actor_principal_id, login.principalId);
@@ -243,7 +243,7 @@ export async function testTrustedOrderAdditions({ t, pool, setup, auth, table, p
         assert.equal(retryA.executions() + retryB.executions(), 1);
         const saved = await inspect(sameId); assert.equal(saved.head.revision, 1); assert.equal(saved.operations.length, 1); assert.equal(saved.audit.length, 1);
         for (const state of [actual.head.state, saved.head.state]) {
-          assert.equal(state.ledger.length, 1); assert.equal(state.inventory.bw.count, 0); assert.equal(state.inventory.qd.count, null);
+          assert.equal(state.ledger.length, 1); assert.equal(state.inventory.bw.count, 0); assert.equal(state.inventory.xl_green.count, null);
           assert.equal(additionOrder(state).payments.length, 2);
           if (action === 'otherCharge') { assert.equal(additionOrder(state).otherCharges.length, 2); assert.equal(total(additionOrder(state)), 45100); }
           else { assert.equal(additionOrder(state).extras[0].served, true); assert.equal(total(additionOrder(state)), 36300); }

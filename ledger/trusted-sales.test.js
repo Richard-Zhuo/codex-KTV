@@ -57,7 +57,7 @@ for (const action of SALES_TEST_ACTIONS) {
     assert.deepEqual(lines.map(l=>[l.productId,l.saleQuantity,l.baseQuantityPerSaleUnit,l.totalBaseQuantity,l.pricePerSaleUnitCents,l.amountCents]),
       [['bw',1,6,6,5900,5900],['water',2,1,2,200,400]]);
     assert.equal(head.state.inventory.bw.count,94);assert.equal(head.state.inventory.water.count,98);
-    assert.equal(head.state.inventory.qd.count,null);assert.deepEqual(head.state.orders[0],f.state.orders[0]);
+    assert.equal(head.state.inventory.xl_green.count,null);assert.deepEqual(head.state.orders[0],f.state.orders[0]);
     assert.deepEqual(head.state.rooms,f.state.rooms);assert.deepEqual(head.state.ledger.map(row=>row.baseQuantityDelta),[-6,-2]);
     for(const movement of head.state.ledger){assert.equal(movement.actualActorPrincipalId,f.auth.id);assert.equal(movement.person,f.auth.id);
       assert.equal(movement.time,dbNow);assert.equal(movement.counted,true);assert.equal(movement.orderId,order.id);}
@@ -202,12 +202,12 @@ for(const action of ['sale','retailSale']) test('Stage 4A '+action+': DAY price 
  const { businessSessionFor }=await import('../shared/business-session.js');
  const clock='2026-10-08T07:00:00.000000Z';
  const f=fixture(action,{clock,setup:s=>{
-   s.inventory.drink0.count=100;s.inventory.lm.count=100;
+   s.inventory.drink0.count=100;s.inventory.lm_can.count=100;
    if(action==='sale')s.orders.at(-1).businessSession=businessSessionFor(clock,{timeZone:'Asia/Shanghai'});
  }});
  const request=salesCommand(action,employeeId,'day-price',0,{
    sessionType:'NIGHT',pricePlanId:'forged',durationMinutes:9999,targetEndAt:'2099-01-01',
-   items:[{product:'bw',spec:'dozen',count:1},{product:'lm',spec:'dozen',count:1},{product:'drink0',spec:'dozen',count:1}],
+   items:[{product:'bw',spec:'dozen',count:1},{product:'lm_can',spec:'dozen',count:1},{product:'drink0',spec:'dozen',count:1}],
    ...(action==='retailSale'?{payments:[{method:'现金',amount:32000}]}:{})});
  assert.equal((await f.app.execute(request,f.credential)).status,'committed');
  const h=await f.memory.read(),o=soldOrder(h.state,action),lines=o.sales.slice(-3);
@@ -240,10 +240,10 @@ test('Stage 4A: catalog changes affect future sales only; existing transaction s
 });
 
 test('Stage 4A clarification: DAY half-dozens are half price; singles and NIGHT stay unchanged',async()=>{
- const f=fixture('retailSale',{clock:'2026-10-08T07:00:00.000000Z',setup:s=>{s.inventory.drink0.count=100;s.inventory.lm.count=100;}});
+ const f=fixture('retailSale',{clock:'2026-10-08T07:00:00.000000Z',setup:s=>{s.inventory.drink0.count=100;s.inventory.lm_can.count=100;}});
  const request=salesCommand('retailSale',employeeId,'day-half',0,{items:[
-  {product:'bw',spec:'half',count:1},{product:'drink0',spec:'half',count:1},{product:'lm',spec:'half',count:1},
-  {product:'bw',spec:'single',count:1},{product:'drink0',spec:'single',count:1},{product:'lm',spec:'single',count:1}],
+  {product:'bw',spec:'half',count:1},{product:'drink0',spec:'half',count:1},{product:'lm_can',spec:'half',count:1},
+  {product:'bw',spec:'single',count:1},{product:'drink0',spec:'single',count:1},{product:'lm_can',spec:'single',count:1}],
   payments:[{method:'现金',amount:19150}]});
  assert.equal((await f.app.execute(request,f.credential)).status,'committed');
  const lines=soldOrder((await f.memory.read()).state,'retailSale').sales;

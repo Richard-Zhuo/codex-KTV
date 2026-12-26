@@ -51,12 +51,12 @@ test('exchange: trusted actor/time and inventory use session context; all forged
   assert.equal(result.status, 'committed'); assert.equal(result.actorId, f.auth.id); assert.equal(head.revision, 1); assert.equal(f.executions(), 1);
   assert.equal(order.drinks[0].count, 17); assert.equal(order.drinks[1].count, 3); assert.equal(total(order), total(exchangeOrder(f.state)));
   assert.deepEqual(head.state.ledger.slice(-2).map(line => [line.product, line.delta, line.baseQuantityDelta, line.counted]),
-    [['lm', 3, 3, true], ['soda0', -3, -3, true]]);
+    [['lm_can', 3, 3, true], ['soda0', -3, -3, true]]);
   assert.ok(head.state.ledger.slice(-2).every(line => line.person === f.auth.id && line.actualActorPrincipalId === f.auth.id && line.time === dbNow));
-  assert.deepEqual(order.exchanges[0], { from: 'lm', to: 'soda0', fromProductId: 'lm', toProductId: 'soda0', count: 3,
+  assert.deepEqual(order.exchanges[0], { from: 'lm_can', to: 'soda0', fromProductId: 'lm_can', toProductId: 'soda0', count: 3,
     scope: '套餐', person: f.auth.id, actualActorPrincipalId: f.auth.id, time: dbNow });
-  assert.equal(head.state.inventory.lm.count, 53); assert.equal(head.state.inventory.soda0.count, 17);
-  assert.equal(head.state.inventory.qd.count, null); assert.equal(head.state.inventory.water.count, 0); assert.equal(head.state.orders[0].room, null);
+  assert.equal(head.state.inventory.lm_can.count, 53); assert.equal(head.state.inventory.soda0.count, 17);
+  assert.equal(head.state.inventory.xl_green.count, null); assert.equal(head.state.inventory.water.count, 0); assert.equal(head.state.orders[0].room, null);
   assert.equal(head.operationResults.get('first').actorId, f.auth.id); assert.equal(head.audit[0].actorId, f.auth.id);
   for (const field of ['sales', 'bonusGifts', 'giftRequests', 'payments', 'extras', 'resolvedComponents', 'otherCharges', 'credit',
     'packageBaseCents', 'packageGiftValueCents', 'packageNameSnapshot', 'person', 'recordedBy', 'creditedEmployeeId']) assert.deepEqual(order[field], exchangeOrder(f.state)[field]);
@@ -107,11 +107,11 @@ test('exchange: original room/product/quantity/level checks remain atomic busine
     ['fraction', { count: 1.5 }, () => {}, /数量/], ['overflow', { count: Number.MAX_SAFE_INTEGER + 1 }, () => {}, /数量/],
     ['unknown-line', { line: 999 }, () => {}, /超过可换/], ['too-many', { count: 21 }, () => {}, /超过可换/],
     ['unknown-sale', { line: 'sale:999' }, () => {}, /超过可换/], ['unknown-bonus', { line: 'bonus:999' }, () => {}, /超过可换/],
-    ['same-product', { product: 'lm' }, () => {}, /同级或更低/], ['upward', { line: 'sale:601', product: 'lm' }, () => {}, /同级或更低/],
+    ['same-product', { product: 'lm_can' }, () => {}, /同级或更低/], ['upward', { line: 'sale:601', product: 'lm_can' }, () => {}, /同级或更低/],
     ['selection-only', { product: 'drink' }, () => {}, /同级或更低/], ['unknown-product', { product: 'unknown' }, () => {}, /商品/],
     ['water-source', {}, state => { exchangeOrder(state).drinks[0].product = 'water'; exchangeOrder(state).drinks[0].productId = 'water'; }, /同级或更低/],
     ['target-short', {}, state => state.inventory.soda0.count = 2, /库存不足/],
-    ['source-inventory-missing', {}, state => delete state.inventory.lm, /库存账/],
+    ['source-inventory-missing', {}, state => delete state.inventory.lm_can, /库存账/],
     ['target-inventory-missing', {}, state => delete state.inventory.soda0, /库存账/]];
   for (const [label, changes, prepare, message] of cases) {
     const f = fixture({ prepare }), cmd = exchangeCommand(label, 0, changes), result = await f.app.execute(cmd, f.credential);
@@ -126,28 +126,28 @@ test('exchange: failure of the target stock leg after source return leaves no ha
   const f = fixture({ prepare: state => state.inventory.soda0.count = 0 }), cmd = exchangeCommand('target-fails');
   const result = await f.app.execute(cmd, f.credential); assert.equal(result.status, 'business-rejected');
   const head = await f.memory.read(); assert.deepEqual(head.state, f.state); assert.equal(head.revision, 0); assert.equal(head.audit.length, 0);
-  assert.equal(head.state.inventory.lm.count, 50); assert.equal(head.state.inventory.soda0.count, 0); assert.equal(head.state.ledger.length, 1);
+  assert.equal(head.state.inventory.lm_can.count, 50); assert.equal(head.state.inventory.soda0.count, 0); assert.equal(head.state.ledger.length, 1);
 });
 
 test('exchange: counted, null and zero stock keep original base-unit delta semantics', async () => {
   for (const [sourceCount, targetCount] of [[50, 20], [0, 20], [null, 20], [50, null], [null, null]]) {
-    const f = fixture({ prepare: state => { state.inventory.lm.count = sourceCount; state.inventory.soda0.count = targetCount; } });
+    const f = fixture({ prepare: state => { state.inventory.lm_can.count = sourceCount; state.inventory.soda0.count = targetCount; } });
     assert.equal((await f.app.execute(exchangeCommand(), f.credential)).status, 'committed'); const { state } = await f.memory.read();
-    assert.equal(state.inventory.lm.count, sourceCount === null ? null : sourceCount + 3);
+    assert.equal(state.inventory.lm_can.count, sourceCount === null ? null : sourceCount + 3);
     assert.equal(state.inventory.soda0.count, targetCount === null ? null : targetCount - 3);
     assert.deepEqual(state.ledger.slice(-2).map(line => [line.delta, line.counted]), [[3, sourceCount !== null], [-3, targetCount !== null]]);
-    assert.equal(state.inventory.water.count, 0); assert.equal(state.inventory.qd.count, null);
+    assert.equal(state.inventory.water.count, 0); assert.equal(state.inventory.xl_green.count, null);
   }
 });
 
 test('exchange: runtime non-inventory flags retain original no-stock/no-ledger behavior', async () => {
   for (const [sourceManaged, targetManaged] of [[false, true], [true, false], [false, false]]) {
-    const f = fixture({ prepare: state => { state.catalog.products.find(p => p.id === 'lm').inventoryManaged = sourceManaged;
+    const f = fixture({ prepare: state => { state.catalog.products.find(p => p.id === 'lm_can').inventoryManaged = sourceManaged;
       state.catalog.products.find(p => p.id === 'soda0').inventoryManaged = targetManaged; } });
     assert.equal((await f.app.execute(exchangeCommand(), f.credential)).status, 'committed'); const { state } = await f.memory.read();
-    assert.equal(state.inventory.lm.count, sourceManaged ? 53 : 50); assert.equal(state.inventory.soda0.count, targetManaged ? 17 : 20);
+    assert.equal(state.inventory.lm_can.count, sourceManaged ? 53 : 50); assert.equal(state.inventory.soda0.count, targetManaged ? 17 : 20);
     assert.deepEqual(state.ledger.slice(1).map(line => [line.product, line.delta]),
-      [...(sourceManaged ? [['lm', 3]] : []), ...(targetManaged ? [['soda0', -3]] : [])]);
+      [...(sourceManaged ? [['lm_can', 3]] : []), ...(targetManaged ? [['soda0', -3]] : [])]);
     assert.equal(total(exchangeOrder(state)), total(exchangeOrder(f.state)));
   }
 });
@@ -155,7 +155,7 @@ test('exchange: runtime non-inventory flags retain original no-stock/no-ledger b
 test('exchange: current catalog changes never reprice original charges or fabricate unknown historical snapshots', async () => {
   for (const existing of [false, true]) {
     const f = fixture({ prepare: state => { if (existing) seedExistingExchangeTarget(state, '套餐');
-      for (const p of state.catalog.products.filter(p => ['lm', 'soda0'].includes(p.id))) {
+      for (const p of state.catalog.products.filter(p => ['lm_can', 'soda0'].includes(p.id))) {
         p.name = 'Current ' + p.id; p.active = false; for (const option of p.saleOptions) option.priceCents += 100;
       } } });
     assert.equal((await f.app.execute(exchangeCommand(), f.credential)).status, 'committed'); const { state } = await f.memory.read(), order = exchangeOrder(state);

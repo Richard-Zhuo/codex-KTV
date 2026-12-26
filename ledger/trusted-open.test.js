@@ -15,7 +15,7 @@ const cmd=(key='open',revision=0,payload={})=>({operationKey:key,expectedRevisio
  payload:{room:'V01',beer:'bw',creditedEmployeeId:employeeId,...payload}});
 function fixture({permissions=['room.open','staff.record'],setup=()=>{},mapping=true,binding=true,timeZone='Asia/Shanghai',clock=dbNow}={}){
  const state=initialState();state.user='invalid-demo';state.clock='not-time';state.permissions={administrator:['管理员']};state.capabilities={administrator:['*']};
- state.inventory.bw.count=100;state.inventory.qd.count=null;state.inventory.lm.count=0;
+ state.inventory.bw.count=100;state.inventory.xl_green.count=null;state.inventory.lm_can.count=0;
  state.orders=[{id:'old-retail',kind:'retail',room:null,sales:[{productNameSnapshot:'old name',pricePerSaleUnitCents:null}],payments:[]}];setup(state);
  const memory=createMemoryLedgerStore(state,{ledgerId:'open-unit'}),digest=Buffer.alloc(32,9),events=[];
  const auth={principalId:'synthetic-session-actor',permissions,enabled:true,revoked:false};
@@ -63,7 +63,7 @@ test('trusted ordinary open uses session actor, independent employee and frozen 
  assert.equal(h.revision,1);assert.equal(h.state.rooms[0].status,'营业中');
  const q=quote(f.state.rooms[0].type,'2026-10-05T20:00:00+08:00','bw','',f.state.catalog);
  assert.equal(o.base,q.base);assert.equal(o.gift,q.gift);assert.equal(h.state.inventory.bw.count,100-q.bottles);
- assert.equal(h.state.inventory.qd.count,null);assert.equal(h.state.inventory.lm.count,0);assert.deepEqual(h.state.orders[0],f.state.orders[0]);
+ assert.equal(h.state.inventory.xl_green.count,null);assert.equal(h.state.inventory.lm_can.count,0);assert.deepEqual(h.state.orders[0],f.state.orders[0]);
 });
 test('trusted platform open locks server evidence and links order in the same atomic commit',async()=>{
  const f=fixture(),r=await f.app.execute(cmd('voucher',0,{voucherRedemptionId:rid}),f.credential),h=await f.memory.read(),o=h.state.orders.at(-1);
@@ -102,7 +102,7 @@ test('replay after revoke bypasses current action/mapping/employee checks but ne
  assert.deepEqual(await f.app.execute(request,f.credential),first);assert.equal(f.events.includes('voucher-lock'),false);
  await assert.rejects(f.app.execute({...request,operationKey:'new',expectedRevision:1},f.credential),{code:'AUTHORIZATION_DENIED'});
  assert.equal((await f.app.execute({...request,expectedRevision:1},f.credential)).reason,'request-mismatch');
- assert.equal((await f.app.execute({...request,payload:{...request.payload,beer:'qd'}},f.credential)).reason,'request-mismatch');
+ assert.equal((await f.app.execute({...request,payload:{...request.payload,beer:'xl_green'}},f.credential)).reason,'request-mismatch');
  f.auth.principalId='other';assert.equal((await f.app.execute(request,f.credential)).reason,'actor-mismatch');f.auth.principalId=first.actorId;
  f.auth.revoked=true;await assert.rejects(f.app.execute(request,f.credential),{code:'AUTHENTICATION_REQUIRED'});
  f.auth.revoked=false;f.auth.enabled=false;await assert.rejects(f.app.execute(request,f.credential),{code:'AUTHENTICATION_REQUIRED'});

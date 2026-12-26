@@ -373,7 +373,7 @@ Meituan production redemption = NOT ENABLED。Fake Gateway 仅用于显式隔离
 
 - 开房渠道默认为线下。美团／抖音等平台券须先核销成功，才能按平台券方案开房并记录券覆盖额；后续增购照常计价。核销失败时通常请顾客重新购买可用券，少数情况改为扫描店内收款码走线下支付；失败券不得记为已支付或已覆盖房费。当前演示的“零元开房、待验券”行为不符合这一正式目标。
 - 普通赠饮为 12 支／打，高端赠饮为 10 支／打；销售整打统一 12 支，半打 6 支且价格为整打一半。
-- 开房不提供手工半打赠饮入口；开房可选饮料、红青岛、蓝妹（罐装）和黑金百威。
+- 开房不提供手工半打赠饮入口；开房可选饮料、百威、喜力（白盖）、喜力（绿盖）、红青岛（罐装）、蓝妹（罐装）和黑金百威。后两款为高等啤酒，开房每打送 10 支，其余每打送 12 支。单卖啤酒仍按半打 6 支、整打 12 支计价。
 - 选择“饮料”作为开房赠饮时，必须在开房表单内配完实际酒水种类与总支数，并按实际商品记账。
 - 现有啤酒、饮料、汽水和瓶装水沿用原有规格与报价；饮料和汽水只按单支销售，瓶装水为 2 元／支。新增可售商品按目录分类进入同一个房间增购入口。
 - 一张加单可以登记多种酒水。“加其他”支持小吃、热食、烧鸡烤肉、代驾和其他；代驾填写金额，其他填写项目与金额。
@@ -388,7 +388,7 @@ Meituan production redemption = NOT ENABLED。Fake Gateway 仅用于显式隔离
 
 - 运行时商品目录只有一个事实来源：`state.catalog`。报价、开房赠饮、增购、库存、换酒、存酒、赠酒、报表和系统后台维护都必须读取它；不得长期同时维护静态 `PRODUCTS` 与状态目录。
 - 可以保留类似 `DEFAULT_CATALOG` 的默认目录，但它只用于首次初始化、旧状态迁移和恢复 DEMO 数据。当前演示仍使用 `localStorage`，MySQL 过渡账本尚未接入页面；模型应方便未来把稳定商品 ID 映射到服务端商品编码。
-- 商品使用稳定 `id`（当前已有 `bw`、`qd` 等），本阶段不增加与 `id` 重复的 `sku` 字段。商品至少包含：名称、分类、`baseUnit`、`saleOptions`、`inventoryManaged`、`sellable`、`manualPriceAllowed`、`exchangeLevel`、`openingGiftEligible`、`active` 和 `sortOrder`。
+- 商品使用稳定 `id`（当前已有 `bw`、`xl_white` 等），本阶段不增加与 `id` 重复的 `sku` 字段。商品至少包含：名称、分类、`baseUnit`、`saleOptions`、`inventoryManaged`、`sellable`、`manualPriceAllowed`、`exchangeLevel`、`openingGiftEligible`、`active` 和 `sortOrder`。
 - `baseUnit` 是库存基础单位；`saleOptions` 表达销售规格，每个规格至少保存稳定规格 ID、名称、每个销售单位对应的基础数量和当前价格分。库存始终按基础单位计量，例如整打销售的 `baseQuantity` 为 12，库存扣减 12 支，不通过价格、等级或固定数字在业务逻辑中推导。
 - 套餐有稳定 ID、名称、房型／时段、当前套餐售价、基础房费、赠饮参考值、固定配品和启停状态；套餐定义还必须表达赠饮数量及允许选择的商品范围。套餐本身不保存 `affectsInventory`，也不直接保存库存。
 - 套餐定义与客人最终选择分开。开房时必须把实际选择保存为订单的 `resolvedComponents`，至少包括 `productId`、商品名称快照、基础数量和基础单位快照；库存只对最终组成中 `inventoryManaged === true` 的商品按基础数量扣减。以后修改套餐允许选择范围不得重新解析历史订单。
@@ -444,7 +444,7 @@ Meituan production redemption = NOT ENABLED。Fake Gateway 仅用于显式隔离
 ## 已确认：库存、支出、采购与客诉
 
 - 已有开房赠饮在未建账时可沿用旧流程记录未计账流水；付费商品销售必须先建账并通过库存校验。从明确的期初盘点开始管理，不追扣历史赠饮流水。
-- 可售商品库存保存在 `state.inventory`，按各商品 `baseUnit` 管理；内部瓜子、冰块、纸巾、吸管等仍在 `state.consumables`，可另记已开封数量，本轮不迁移。瓜子等套餐配品没有已确认价格时不作为单独销售商品。
+- 默认盘点 24 项。`state.inventory` 管理 6 款啤酒、9 款饮料汽水及瓶装水、5 款香烟槟榔和分开售卖的瓜子、花生（每份 3 元）。`state.consumables` 管理纸巾和吸管，冰块不盘点。果盘单点每份 20 元，不计库存。套餐固定果盘和花生瓜子不另收费、不扣单卖库存。
 - 期初建账和每次盘点都先形成申请，审核通过后才改变账面数量；库管不能绕过审核直接改变库存。
 - 正式 trusted `stock`／`consumableStock` 从锁定账本的 `count === null` 选择 `inventory.opening`，其他余额（包括 `0`）选择 `inventory.adjust`；仅使用 session context 的权限、principal 与冻结数据库时间。新申请保存 `submittedByPrincipalId`，姓名只作可信显示快照，不从 payload 或演示身份推断。原数量、基础单位及待审核语义保持。
 - 正式 trusted `approveInventory`／`rejectInventory` 只从锁定账本中的申请读取 `submittedByPrincipalId`。非本人需 `inventory.approve`，本人另需 `review.self`；缺少可信申请人时两动作均授权拒绝、不占 operationKey，不从姓名、旧演示 ID、员工关联或 payload 推断。两动作保存 `decidedByPrincipalId`，姓名仅作显示快照；批准流水及通知附稳定申请人／审核人 principal。原批准、驳回、null／0、基础单位和数量变化语义不变。

@@ -78,7 +78,7 @@ for(const action of REPAYMENT_REVIEW_ACTIONS){
   assert.deepEqual(order.sales,before.sales);assert.deepEqual(order.creditHistory,before.creditHistory);
   for(const field of ['rooms','inventory','consumables','ledger','user','permissions','clock','capabilities','administrator'])assert.deepEqual(head.state[field],f.state[field]);
   assert.deepEqual(head.state.orders[0],f.state.orders[0]);assert.equal(head.state.orders[0].room,null);
-  assert.equal(head.state.inventory.qd.count,null);assert.equal(head.state.inventory.bw.count,0);
+  assert.equal(head.state.inventory.xl_green.count,null);assert.equal(head.state.inventory.bw.count,0);
   if(action==='approveRepayment'){
    assert.deepEqual(order.payments.slice(0,-1),before.payments);assert.deepEqual(order.credit.repayments.slice(0,-1),before.credit.repayments);
    assert.equal(order.payments.length,before.payments.length+1);assert.equal(order.credit.repayments.length,before.credit.repayments.length+1);

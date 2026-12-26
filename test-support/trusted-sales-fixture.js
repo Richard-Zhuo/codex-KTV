@@ -2,7 +2,7 @@
 export const SALES_TEST_ACTIONS = Object.freeze(['sale', 'retailSale']);
 export function seedTrustedSalesState(state) {
   state.rooms[0].status = '营业中'; state.rooms[0].order = 'synthetic-room';
-  state.inventory.bw.count = 100; state.inventory.water.count = 100; state.inventory.xl.count = 0;
+  state.inventory.bw.count = 100; state.inventory.water.count = 100; state.inventory.xl_white.count = 0;
   state.catalog.products.push({id:'synthetic_service',name:'Synthetic Service',category:'service',baseUnit:'unit',
     saleOptions:[{id:'single',name:'One service',baseQuantity:1,priceCents:250}],
     inventoryManaged:false,sellable:true,manualPriceAllowed:false,active:true,sortOrder:900});

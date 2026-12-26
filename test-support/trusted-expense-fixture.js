@@ -5,7 +5,7 @@ export const expenseCommand = (key = 'first', revision = 0, changes = {}) => ({
     description: '  Synthetic maintenance expense  ', ...changes }
 });
 export function seedTrustedExpense(state) {
-  state.serial = 1000; state.inventory.qd.count = null; state.inventory.bw.count = 0;
+  state.serial = 1000; state.inventory.xl_green.count = null; state.inventory.bw.count = 0;
   state.expenses = [{ id: 900, date: '2026-01-01', type: '报销', amount: 70000, method: '微信',
     nature: '固定支出', description: 'Historical expense', status: '待老板审批',
     submittedById: 'legacy', person: 'Historical Applicant', time: '2026-01-01T00:00:00Z', approver: '', approvedAt: '' }];

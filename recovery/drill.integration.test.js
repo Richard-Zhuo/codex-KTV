@@ -53,7 +53,7 @@ test('Stage 5B isolated real MySQL full recovery drill',{skip:!process.env.LEDGE
   assert.equal(r.status,{waiting:'DEVICE_OFFLINE_WAIT',ack:'DEVICE_VERIFYING',unknown:'DEVICE_UNKNOWN',between:'DEVICE_OPENING'}[kind]);
   work.push({kind,id:r.id,orderId:o.id,gateway,runtime,before:mutations(gateway)});
  }
- const head=await source.store.read();assert.equal(head.state.inventory.qd.count,null);assert.ok(head.state.orders.length>=7);assert.ok(head.state.handovers.length);
+ const head=await source.store.read();assert.equal(head.state.inventory.xl_green.count,null);assert.ok(head.state.orders.length>=7);assert.ok(head.state.handovers.length);
  const beforeBusiness=canonical(head.state);mark('backupStart');const backup=await backupDatabase({...f.backupArgs,outputDirectory:join(f.dir,'drill')});mark('backupComplete');
  const verified=await verifyArtifact(backup.directory,{expectedChecksum:backup.checksum,storeId:f.storeId,ledgerId:f.ledgerId});
 
@@ -61,7 +61,7 @@ test('Stage 5B isolated real MySQL full recovery drill',{skip:!process.env.LEDGE
   const mutations=[
    ['order-amount',data=>{const table=data.tables.ledger_heads,i=table.columns.indexOf('state_json'),s=JSON.parse(table.rows[0][i]);s.orders[0].packageBaseCents=(s.orders[0].packageBaseCents??s.orders[0].base??0)+1;table.rows[0][i]=JSON.stringify(s);}],
    ['payment-time',data=>{const table=data.tables.ledger_heads,i=table.columns.indexOf('state_json'),s=JSON.parse(table.rows[0][i]);s.orders.find(o=>o.payments.length).payments[0].occurredAt='2000-01-01T00:00:00.000Z';table.rows[0][i]=JSON.stringify(s);}],
-   ['inventory-null',data=>{const table=data.tables.ledger_heads,i=table.columns.indexOf('state_json'),s=JSON.parse(table.rows[0][i]);s.inventory.qd.count=0;table.rows[0][i]=JSON.stringify(s);}],
+   ['inventory-null',data=>{const table=data.tables.ledger_heads,i=table.columns.indexOf('state_json'),s=JSON.parse(table.rows[0][i]);s.inventory.xl_green.count=0;table.rows[0][i]=JSON.stringify(s);}],
    ['auth-grant',data=>{const table=data.tables.auth_grants;table.rows[0][table.columns.indexOf('permission_id')]='synthetic-corrupt-grant';}],
    ['operation-key',data=>{const table=data.tables.ledger_operations;table.rows[0][table.columns.indexOf('operation_key')]='corrupt-key';}],
    ['device-workflow',data=>{const table=data.tables.room_control_workflows;table.rows[0][table.columns.indexOf('state_json')]='{}';}]
@@ -80,7 +80,7 @@ test('Stage 5B isolated real MySQL full recovery drill',{skip:!process.env.LEDGE
   const good=checkRecoveryInvariants(verified.data,verified.manifest);assert.equal(good.ready,true,canonical(good));
   for(const mutate of [
    s=>{s.orders.push(structuredClone(s.orders.find(o=>o.room==='V02')));},
-   s=>{s.inventory.qd.count=-1;},
+   s=>{s.inventory.xl_green.count=-1;},
    s=>{s.rooms.find(r=>r.id==='V02').order='missing-order';},
    s=>{const o=s.orders.find(o=>o.payments.length>1);o.payments[1].paymentId=o.payments[0].paymentId;}
   ]){const data=structuredClone(verified.data),h=rowsOf(data,'ledger_heads')[0],s=decodeLedgerSnapshot(h.state_json,h.state_checksum);mutate(s);const enc=encodeLedgerSnapshot(s),table=data.tables.ledger_heads;table.rows[0][table.columns.indexOf('state_json')]=enc.json;table.rows[0][table.columns.indexOf('state_checksum')]=enc.checksum;const m=structuredClone(verified.manifest);m.ledgerHeads[0].checksum=enc.checksum;assert.equal(checkRecoveryInvariants(data,m).ready,false);}

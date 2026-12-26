@@ -44,7 +44,7 @@ export async function testTrustedReserve({t,pool,setup,auth,table,provision,seed
       assert.equal(booking.sessionLabel,'夜间场（20:00—次日02:00）');assert.equal(booking.source,'手机');
       const expected=structuredClone(original);expected.serial++;expected.reservations.push(booking);expected.processed.push('first');
       assert.deepEqual(actual.head.state,expected);assert.equal(actual.head.state.orders[0].room,null);
-      assert.equal(actual.head.state.inventory.bw.count,0);assert.equal(actual.head.state.inventory.qd.count,null);
+      assert.equal(actual.head.state.inventory.bw.count,0);assert.equal(actual.head.state.inventory.xl_green.count,null);
       assert.equal(actual.operations.length,1);assert.equal(actual.audit.length,1);
       assert.equal(actual.operations[0].actor_principal_id,login.principalId);assert.deepEqual(actual.operations[0].terminal_result,result);
       assert.equal(actual.audit[0].actor_principal_id,login.principalId);assert.equal(actual.audit[0].action,'reserve');

@@ -31,7 +31,7 @@ export async function testTrustedCredit({t,pool,setup,auth,table,provision,seed,
    const {credit,status,...rest}=order,{credit:oldCredit,status:oldStatus,...oldRest}=creditOrder(original);assert.deepEqual(rest,oldRest);
    for(const field of ['inventory','consumables','ledger','expenses','procurements','user','clock','permissions','capabilities','administrator'])assert.deepEqual(actual.head.state[field],original[field],field);
    assert.deepEqual(actual.head.state.orders[0],original.orders[0]);assert.deepEqual(actual.head.state.rooms.slice(1),original.rooms.slice(1));
-   assert.equal(actual.head.state.orders[0].room,null);assert.equal(actual.head.state.inventory.qd.count,null);assert.equal(actual.head.state.inventory.bw.count,0);
+   assert.equal(actual.head.state.orders[0].room,null);assert.equal(actual.head.state.inventory.xl_green.count,null);assert.equal(actual.head.state.inventory.bw.count,0);
    assert.equal(actual.operations.length,1);assert.equal(actual.audit.length,1);assert.equal(actual.operations[0].actor_principal_id,login.principalId);assert.deepEqual(actual.operations[0].terminal_result,result);
    assert.equal(actual.audit[0].actor_principal_id,login.principalId);assert.equal(actual.audit[0].action,'credit');
    const locks=[run.calls.findIndex(c=>c.kind==='begin'),sqlAt(run,'ledger_heads','FOR UPDATE'),sqlAt(run,'auth_accounts','FOR UPDATE'),sqlAt(run,'auth_sessions','FOR UPDATE'),

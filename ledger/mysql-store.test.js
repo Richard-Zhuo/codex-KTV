@@ -130,7 +130,7 @@ test('first success persists one snapshot, terminal result and audit using datab
   assert.equal(data.head.state_json.orders[0].room, null);
   assert.equal(data.head.state_json.orders[0].payments.length, 2);
   assert.equal(data.head.state_json.inventory.bw.count, 12);
-  assert.equal(data.head.state_json.inventory.qd.count, null);
+  assert.equal(data.head.state_json.inventory.xl_green.count, null);
   assert.equal(data.head.state_checksum, encodeLedgerSnapshot(data.head.state_json).checksum);
   assert.equal(db.calls.filter(item => item === 'START TRANSACTION').length, 1);
   assert.equal(db.calls.filter(item => item === 'COMMIT').length, 1);
@@ -203,7 +203,7 @@ test('room order uses the same atomic port; null inventory remains uncounted', a
   assert.equal(state.orders[0].room, 'V01');
   assert.equal(state.rooms.find(room => room.id === 'V01').order, state.orders[0].id);
   assert.equal(state.inventory.bw.count, 12);
-  assert.equal(state.inventory.qd.count, null);
+  assert.equal(state.inventory.xl_green.count, null);
 });
 
 test('ambiguous COMMIT destroys its connection and preserves the operation key for lookup', async () => {

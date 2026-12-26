@@ -37,7 +37,7 @@ export async function testTrustedSales({t,pool,setup,auth,table,provision,seed,i
         assert.deepEqual(lines.map(l=>[l.productId,l.saleOptionId,l.saleQuantity,l.baseQuantityPerSaleUnit,l.totalBaseQuantity,l.pricePerSaleUnitCents,l.amountCents]),
           [['bw','half',1,6,6,5900,5900],['water','single',2,1,2,200,400]]);
         assert.equal(actual.head.state.inventory.bw.count,94);assert.equal(actual.head.state.inventory.water.count,98);
-        assert.equal(actual.head.state.inventory.qd.count,null);assert.equal(actual.head.state.inventory.xl.count,0);
+        assert.equal(actual.head.state.inventory.xl_green.count,null);assert.equal(actual.head.state.inventory.xl_white.count,0);
         assert.deepEqual(actual.head.state.orders[0],original.orders[0]);assert.deepEqual(actual.head.state.rooms,original.rooms);
         assert.deepEqual(actual.head.state.ledger.map(l=>[l.baseQuantityDelta,l.counted]),[[-6,true],[-2,true]]);
         for(const row of actual.head.state.ledger){assert.equal(row.actualActorPrincipalId,login.principalId);assert.equal(row.person,login.principalId);

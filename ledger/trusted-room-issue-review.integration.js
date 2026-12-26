@@ -53,7 +53,7 @@ export async function testTrustedRoomIssueReviews({ t, pool, setup, auth, table,
         assert.equal(audit.before_revision, '2'); assert.equal(audit.after_revision, '3');
         for (const field of ['orders', 'inventory', 'ledger', 'user', 'clock', 'permissions', 'capabilities', 'administrator'])
           assert.deepEqual(actual.head.state[field], original.head.state[field]);
-        assert.equal(actual.head.state.orders[0].room, null); assert.equal(actual.head.state.inventory.bw.count, 0); assert.equal(actual.head.state.inventory.qd.count, null);
+        assert.equal(actual.head.state.orders[0].room, null); assert.equal(actual.head.state.inventory.bw.count, 0); assert.equal(actual.head.state.inventory.xl_green.count, null);
         const order = [run.calls.findIndex(call => call.kind === 'begin'), sqlAt(run, 'ledger_heads', 'FOR UPDATE'),
           sqlAt(run, 'auth_accounts', 'FOR UPDATE'), sqlAt(run, 'auth_sessions', 'FOR UPDATE'), sqlAt(run, 'auth_grants', 'FOR UPDATE'),
           sqlAt(run, 'AS db_now', 'SELECT'), sqlAt(run, 'ledger_operations', 'SELECT'), run.calls.findIndex(call => call.kind === 'transact'),

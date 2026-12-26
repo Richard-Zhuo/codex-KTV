@@ -125,7 +125,7 @@ test('S1 first install on isolated MySQL 8.4.11', {skip:process.env.S1_RUN!=='sy
       actorPrincipalId:owner.principalId,stockKind:'drink',productId:'bw',count:7,reason:'SYNTHETIC counted opening'};
     let requestId;
     await t.test('stock uses trusted auth, operation key and revision; partial state remains blocked',async()=>{
-      const unauthorized={...stockPlan,operationKey:randomUUID(),actorPrincipalId:viewer.principalId,productId:'qd'};
+      const unauthorized={...stockPlan,operationKey:randomUUID(),actorPrincipalId:viewer.principalId,productId:'xl_green'};
       await assert.rejects(applyOpeningInventory({...apply(unauthorized),credential:credentials(viewer)}),e=>e.code==='S1_FAILED');
       assert.equal((await store.read()).revision,0);
       const result=await applyOpeningInventory({...apply(stockPlan),credential:credentials(owner)});
@@ -150,7 +150,7 @@ test('S1 first install on isolated MySQL 8.4.11', {skip:process.env.S1_RUN!=='sy
     });
     await t.test('rejected opening followed by identical recount returns the new review ID',async()=>{
       const first={...common,kind:'stock',operationKey:randomUUID(),expectedRevision:(await store.read()).revision,
-        actorPrincipalId:owner.principalId,stockKind:'drink',productId:'qd',count:17,reason:'SYNTHETIC repeat count'};
+        actorPrincipalId:owner.principalId,stockKind:'drink',productId:'xl_green',count:17,reason:'SYNTHETIC repeat count'};
       const submitted=await applyOpeningInventory({...apply(first),credential:credentials(owner)});
       assert.equal(submitted.status,'committed');
       const authStore=createMySqlAuthStore({pool,database});
@@ -173,12 +173,12 @@ test('S1 first install on isolated MySQL 8.4.11', {skip:process.env.S1_RUN!=='sy
       const approval={...common,kind:'approve',operationKey:randomUUID(),expectedRevision:resubmitted.revision,
         actorPrincipalId:approver.principalId,requestId:resubmitted.requestId,decisionNote:'SYNTHETIC recount approved'};
       assert.equal((await applyOpeningInventory({...apply(approval),credential:credentials(approver)})).status,'committed');
-      assert.equal((await store.read()).state.inventory.qd.count,17);
+      assert.equal((await store.read()).state.inventory.xl_green.count,17);
     });
     await t.test('all remaining explicit synthetic counts and approvals clear S1 blockers',async()=>{
       const initial=(await store.read()).state;
       for(const [stockKind,items] of [['drink',initial.inventory],['consumable',initial.consumables]])
-        for(const productId of Object.keys(items).filter(id=>!['bw','qd'].includes(id))) {
+        for(const productId of Object.keys(items).filter(id=>!['bw','xl_green'].includes(id))) {
           const before=await store.read();
           const stock={...common,kind:'stock',operationKey:randomUUID(),expectedRevision:before.revision,
             actorPrincipalId:owner.principalId,stockKind,productId,count:37,reason:'SYNTHETIC counted opening',

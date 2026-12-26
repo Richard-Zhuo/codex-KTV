@@ -50,7 +50,7 @@ test('gift: session actor submits only excess and grants only earned halves, pre
     employee: 'untrusted-employee' });
   const result = await f.app.execute(cmd, f.credential), head = await f.memory.read(), order = giftOrder(head.state);
   assert.equal(result.status, 'committed'); assert.equal(result.actorId, f.auth.id); assert.equal(head.revision, 1);
-  assert.equal(head.state.inventory.bw.count, 44); assert.equal(head.state.inventory.qd.count, null); assert.equal(head.state.inventory.lm.count, 0);
+  assert.equal(head.state.inventory.bw.count, 44); assert.equal(head.state.inventory.xl_green.count, null); assert.equal(head.state.inventory.lm_can.count, 0);
   const direct = order.bonusGifts.at(-1), pending = order.giftRequests.at(-1), entry = head.state.ledger.at(-1);
   assert.equal(direct.halves, 1); assert.equal(direct.bottles, 6); assert.equal(direct.referenceValueCents, 5900);
   assert.equal(direct.actualActorPrincipalId, f.auth.id); assert.equal(direct.person, f.auth.id); assert.equal(direct.requestedBy, null); assert.equal(direct.time, dbNow);

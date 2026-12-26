@@ -61,7 +61,7 @@ export async function scenarios(f,record){
  await step('dayBusiness',async()=>{
   const order=await open('V01');assert.equal(order.businessSession.sessionType,'DAY');
   await eventually(workflows,ws=>ws.find(w=>w.orderId===order.id)?.status==='ACTIVE','DAY device');
-  await accept(operator,'sale',{order:order.id,creditedEmployeeId,items:[{product:'bw',spec:'half',count:1},{product:'bw',spec:'dozen',count:1},{product:'drink0',spec:'half',count:1},{product:'drink0',spec:'dozen',count:1},{product:'lm',spec:'half',count:1},{product:'lm',spec:'dozen',count:1}]});
+  await accept(operator,'sale',{order:order.id,creditedEmployeeId,items:[{product:'bw',spec:'half',count:1},{product:'bw',spec:'dozen',count:1},{product:'drink0',spec:'half',count:1},{product:'drink0',spec:'dozen',count:1},{product:'lm_can',spec:'half',count:1},{product:'lm_can',spec:'dozen',count:1}]});
   const saved=(await head()).state.orders.find(o=>o.id===order.id);assert.deepEqual(saved.sales.map(s=>s.amountCents??s.amount),[5000,10000,5000,10000,6000,12000]);
   const charge=nextCollectCharge(saved);const body={operationKey:'rehearsal-payment-'+f.names.id,expectedRevision:(await head()).revision,payload:{order:order.id,charge:charge.id,payments:[{method:'\u5fae\u4fe1',amount:charge.remaining??charge.amount}]}};
   // Observe a committed response, then deliberately discard it as if the client lost it.

@@ -69,7 +69,7 @@ test('repay: original method/amount and pending request fields match demo while 
   const {credit:newCredit,...rest}=order,{credit:previousCredit,...previous}=original;assert.deepEqual(rest,previous);
   assert.deepEqual(repaymentRequests.slice(0,-1),oldRequests);assert.deepEqual(head.state.orders[0],f.state.orders[0]);
   for(const field of ['rooms','inventory','consumables','ledger','user','permissions','clock','capabilities','administrator'])assert.deepEqual(head.state[field],f.state[field]);
-  assert.equal(head.state.orders[0].room,null);assert.equal(head.state.inventory.qd.count,null);assert.equal(head.state.inventory.bw.count,0);
+  assert.equal(head.state.orders[0].room,null);assert.equal(head.state.inventory.xl_green.count,null);assert.equal(head.state.inventory.bw.count,0);
  }
 });
 

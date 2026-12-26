@@ -114,6 +114,18 @@ function migrateLegacyCatalogFacts(next) {
   const oldConsumables = next.consumables && typeof next.consumables === 'object' ? next.consumables : {};
   const aliases = { nuts: 'cons_nuts', ice: 'cons_ice', tissue: 'cons_tissue', straw: 'cons_straw' };
   for (const [oldId, newId] of Object.entries(aliases)) if (!oldConsumables[newId] && oldConsumables[oldId]) oldConsumables[newId] = oldConsumables[oldId];
+  // 仅旧账本保留原消耗品记录，不能把旧库存直接折算为可售份数。
+
+  for (const [id, name, baseUnit, sortOrder] of [
+    ['cons_nuts', '瓜子', '包', 1000], ['cons_ice', '冰块', '袋', 1010]
+  ]) {
+    if (oldConsumables[id] && !next.catalog.products.some(item => item.id === id)) {
+      next.catalog.products.push({ id, name, category: 'consumable', categoryLabel: '消耗品',
+        baseUnit, saleOptions: [], inventoryManaged: true, inventoryThreshold: 2,
+        sellable: false, manualPriceAllowed: false, exchangeLevel: null, openingGiftEligible: false,
+        active: true, sortOrder, kind: 'consumable', priceCategory: 'OTHER' });
+    }
+  }
   next.inventory = Object.fromEntries(inventoryProducts(next.catalog).map(item => [item.id, { count: null, ...(next.inventory?.[item.id] || fresh.inventory[item.id] || {}), unit: item.baseUnit, threshold: next.inventory?.[item.id]?.threshold ?? item.inventoryThreshold ?? 10 }]));
   next.consumables = Object.fromEntries(consumableProducts(next.catalog).map(item => [item.id, { ...(oldConsumables[item.id] || fresh.consumables[item.id]), unit: item.baseUnit, threshold: oldConsumables[item.id]?.threshold ?? item.inventoryThreshold ?? 10 }]));
   for (const order of next.orders || []) {

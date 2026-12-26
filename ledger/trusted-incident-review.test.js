@@ -70,7 +70,7 @@ for (const action of INCIDENT_REVIEW_ACTIONS) {
     assert.equal(head.state.serial, f.state.serial);
     for (const field of ['rooms', 'orders', 'inventory', 'ledger', 'user', 'clock', 'permissions', 'capabilities', 'administrator'])
       assert.deepEqual(head.state[field], f.state[field]);
-    assert.equal(head.state.inventory.bw.count, 0); assert.equal(head.state.inventory.qd.count, null); assert.equal(head.state.orders[0].room, null);
+    assert.equal(head.state.inventory.bw.count, 0); assert.equal(head.state.inventory.xl_green.count, null); assert.equal(head.state.orders[0].room, null);
     assert.equal(head.operationResults.get(cmd.operationKey).actorId, REVIEWER_PRINCIPAL); assert.equal(head.audit[0].actorId, REVIEWER_PRINCIPAL);
     assert.deepEqual(f.events, ['head', 'account', 'session', 'grants', 'db-now', 'operation', 'transact']);
     assert.equal(Object.hasOwn(f.context(), 'actorEmployeeId'), false);

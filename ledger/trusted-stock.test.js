@@ -64,7 +64,7 @@ for (const action of STOCK_ACTIONS) {
       if (action === 'consumableStock') { assert.equal(review.openedBefore, 3); assert.equal(review.openedAfter, 2); }
       for (const field of ['orders', 'inventory', 'consumables', 'ledger', 'notices', 'user', 'clock', 'permissions', 'capabilities', 'administrator'])
         assert.deepEqual(head.state[field], f.state[field]);
-      assert.equal(stockBalance(head.state, action).count, count); assert.equal(head.state.inventory.qd.count, null);
+      assert.equal(stockBalance(head.state, action).count, count); assert.equal(head.state.inventory.xl_green.count, null);
       assert.equal(head.state.orders[0].room, null); assert.equal(head.operationResults.size, 1); assert.equal(head.audit.length, 1);
       assert.equal(head.operationResults.get(cmd.operationKey).actorId, STOCK_PRINCIPAL); assert.equal(head.audit[0].actorId, STOCK_PRINCIPAL);
       assert.deepEqual(f.events, ['head', 'account', 'session', 'grants', 'db-now', 'operation', 'transact']);
@@ -139,7 +139,7 @@ for (const action of STOCK_ACTIONS) {
     assert.equal(rejection.status, 'business-rejected'); assert.match(rejection.reason, /已有库存盘点待审核/);
     const head = await f.memory.read(); assert.deepEqual(head.state, before.state); assert.equal(head.revision, 1);
     assert.equal(head.operationResults.size, 2); assert.equal(head.audit.length, 1);
-    const product = action === 'stock' ? 'qd' : 'cons_ice';
+    const product = action === 'stock' ? 'xl_green' : 'cons_straw';
     assert.equal((await f.app.execute(stockCommand(action, 'other-product', 1, { product }), f.credential)).status, 'committed');
     assert.equal((await f.memory.read()).state.inventoryReviews.length, 2);
   });

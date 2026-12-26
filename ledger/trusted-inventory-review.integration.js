@@ -27,7 +27,7 @@ export async function testTrustedInventoryReviews({ t, pool, setup, auth, table,
         const id = 'inventory-review-first-' + action + '-' + kind + '-' + before + '-' + after;
         await seed(id, state => { const balance = reviewBalance(state, kind); balance.count = before;
           if (kind === 'consumable') balance.opened = 3; if (before !== null) balance.openedAt = '2026-01-01T00:00:00Z'; });
-        const submit = runFor(id), product = kind === 'consumable' ? 'cons_nuts' : 'bw';
+        const submit = runFor(id), product = kind === 'consumable' ? 'cons_tissue' : 'bw';
         assert.equal((await submit.app.execute({ operationKey: 'submit', expectedRevision: 0, action: kind === 'consumable' ? 'consumableStock' : 'stock',
           payload: { product, count: after, reason: 'synthetic stock count', ...(kind === 'consumable' ? { opened: 2 } : {}) } }, applicant.credential)).status, 'committed');
         const original = await inspect(id), request = original.head.state.inventoryReviews.at(-1);
@@ -55,7 +55,7 @@ export async function testTrustedInventoryReviews({ t, pool, setup, auth, table,
             else for (const field of ['openedBefore', 'openedAfter']) assert.equal(Object.hasOwn(notice, field), false);
           } else for (const field of ['inventory', 'consumables', 'ledger', 'notices']) assert.deepEqual(actual.head.state[field], original.head.state[field]);
           for (const field of ['orders', 'rooms', 'user', 'clock', 'permissions', 'capabilities', 'administrator']) assert.deepEqual(actual.head.state[field], original.head.state[field]);
-          assert.equal(actual.head.state.inventory.qd.count, null); assert.equal(actual.head.state.orders[0].room, null); assert.equal(actual.head.state.orders[0].sales[0].pricePerSaleUnitCents, null);
+          assert.equal(actual.head.state.inventory.xl_green.count, null); assert.equal(actual.head.state.orders[0].room, null); assert.equal(actual.head.state.orders[0].sales[0].pricePerSaleUnitCents, null);
           assert.equal(actual.operations.length, 2); assert.equal(actual.audit.length, 2);
           const operation = actual.operations.find(row => row.operation_key === 'decide'), audit = actual.audit.find(row => row.operation_key === 'decide');
           assert.equal(operation.actor_principal_id, reviewer.principalId); assert.deepEqual(operation.terminal_result, result);
@@ -157,7 +157,7 @@ export async function testTrustedInventoryReviews({ t, pool, setup, auth, table,
       for (const kind of ['drink', 'consumable']) {
         const cases = [[() => {}, { request: 999 }, 'business-rejected'], [s => inventoryReview(s).status = '已驳回', {}, 'business-rejected'], [() => {}, {}, 'revision-conflict'],
           ...(action === 'approveInventory' ? [[s => reviewBalance(s, kind).count = 0, {}, 'business-rejected'],
-            [s => { if (kind === 'consumable') delete s.consumables.cons_nuts; else delete s.inventory.bw; }, {}, 'business-rejected'],
+            [s => { if (kind === 'consumable') delete s.consumables.cons_tissue; else delete s.inventory.bw; }, {}, 'business-rejected'],
             ...(kind === 'consumable' ? [[s => reviewBalance(s, kind).opened = 4, {}, 'business-rejected']] : [])] : [[() => {}, { decisionNote: '' }, 'business-rejected']])];
         for (const [prepare, payload, status] of cases) {
           const id = 'inventory-review-terminal-' + action + '-' + (++index); await createPending(id, applicant.principalId, kind, prepare); const before = await inspect(id), run = runFor(id);

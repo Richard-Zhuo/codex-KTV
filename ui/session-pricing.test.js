@@ -10,7 +10,7 @@ test('formal sale form shows server-selected DAY dozen, demo and existing plan r
   ctx.state=initialState();ctx.formalEnabled=true;ctx.salePricePlanId='day-v1';
   assert.match(saleItemRow('drink','drink0','dozen'),/¥100</);
   assert.match(saleItemRow('drink','drink0','half'),/半打 · ¥50</);
-  assert.match(saleItemRow('beer','lm','half'),/半打 · ¥60</);
+  assert.match(saleItemRow('beer','lm_can','half'),/半打 · ¥60</);
   assert.match(saleItemRow('beer','bw','dozen'),/¥100</);
   ctx.salePricePlanId='night-existing-v1';assert.match(saleItemRow('beer','bw','dozen'),/¥118</);
   ctx.formalEnabled=false;ctx.salePricePlanId='day-v1';assert.match(saleItemRow('beer','bw','dozen'),/¥118</);

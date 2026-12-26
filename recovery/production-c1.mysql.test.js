@@ -156,7 +156,7 @@ if(enabled)test('S3-C C1 owned MySQL verification produces plan-bound evidence w
      [encoded.json,encoded.checksum,b.ledgerId]);
     const badMoney=await verify();assert.equal(badMoney.cutoverEligible,false);
     assert.ok(badMoney.blockingFindings.some(x=>x.code==='C1_MONEY_MISMATCH'));
-    money.orders=[];money.inventory.qd.count=-1;encoded=encodeLedgerSnapshot(money);
+    money.orders=[];money.inventory.xl_green.count=-1;encoded=encodeLedgerSnapshot(money);
     await c.execute('UPDATE ledger_heads SET state_json=?,state_checksum=? WHERE ledger_id=?',
      [encoded.json,encoded.checksum,b.ledgerId]);
     const badInventory=await verify();assert.equal(badInventory.cutoverEligible,false);

@@ -19,7 +19,7 @@ export async function testTrustedOpen({t,pool,setup,auth,table,provision,seed,in
  const businessTimeZone='Etc/GMT'+(offset===0?'':offset>0?'-'+offset:'+'+(-offset));
  new Intl.DateTimeFormat('en',{timeZone:businessTimeZone}); // Explicit synthetic store zone, never machine default.
  let serial=0;
- const prepare=s=>{s.rooms[0].status=s.rooms[1].status='空闲';s.inventory.bw.count=100;s.inventory.qd.count=null;s.inventory.lm.count=0;};
+ const prepare=s=>{s.rooms[0].status=s.rooms[1].status='空闲';s.inventory.bw.count=100;s.inventory.xl_green.count=null;s.inventory.lm_can.count=0;};
  const get=async id=>{const[[r]]=await pool.execute('SELECT * FROM '+table('voucher_redemptions')+' WHERE id=?',[id]);return r;};
  const make=async({redeem=true,setupState=()=>{}}={})=>{
   const id='trusted-open-'+(++serial),login=await provision(['room.open','staff.record']);
@@ -68,7 +68,7 @@ export async function testTrustedOpen({t,pool,setup,auth,table,provision,seed,in
   assert.deepEqual({businessDate:o.businessDate,businessDayRuleVersion:o.businessDayRuleVersion,businessTimeZone:o.businessTimeZone},orderBusinessDaySnapshot(context.dbNow,{timeZone:businessTimeZone}));
   const q=quote(f.original.rooms[0].type,context.dbNow,'bw','',f.original.catalog,businessTimeZone);
   assert.equal(o.base,q.base);assert.equal(o.gift,q.gift);assert.equal(actual.head.state.inventory.bw.count,100-q.bottles);
-  assert.equal(actual.head.state.inventory.qd.count,null);assert.equal(actual.head.state.inventory.lm.count,0);
+  assert.equal(actual.head.state.inventory.xl_green.count,null);assert.equal(actual.head.state.inventory.lm_can.count,0);
   assert.deepEqual(actual.head.state.orders[0],f.original.orders[0]);assert.equal(actual.head.state.rooms[0].status,'营业中');
   assert.equal(actual.head.state.ledger.at(-1).actualActorPrincipalId,f.login.principalId);
   assert.equal(actual.audit.length,1);assert.equal(actual.head.revision,1);assert.equal(f.gateway.calls.redeemVoucher,0);

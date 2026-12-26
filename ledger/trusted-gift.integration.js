@@ -27,7 +27,7 @@ export async function testTrustedGift({ t, pool, setup, auth, table, provision, 
         submittedByPrincipalId: 'fake', actualActorPrincipalId: 'fake', employee: 'fake-employee' }), login.credential);
       const actual = await inspect(id), order = giftOrder(actual.head.state), direct = order.bonusGifts.at(-1), request = order.giftRequests.at(-1), entry = actual.head.state.ledger.at(-1);
       assert.equal(result.status, 'committed'); assert.equal(result.actorId, login.principalId); assert.equal(actual.head.revision, 1);
-      assert.equal(actual.head.state.inventory.bw.count, 44); assert.equal(actual.head.state.inventory.qd.count, null); assert.equal(actual.head.state.inventory.lm.count, 0);
+      assert.equal(actual.head.state.inventory.bw.count, 44); assert.equal(actual.head.state.inventory.xl_green.count, null); assert.equal(actual.head.state.inventory.lm_can.count, 0);
       assert.equal(direct.halves, 1); assert.equal(direct.bottles, 6); assert.equal(direct.referenceValueCents, 5900);
       assert.equal(direct.actualActorPrincipalId, login.principalId); assert.equal(direct.person, login.principalId); assert.equal(direct.requestedBy, null); assert.equal(direct.time, run.context().dbNow);
       assert.equal(entry.delta, -6); assert.equal(entry.baseQuantityDelta, -6); assert.equal(entry.counted, true);
@@ -83,7 +83,7 @@ export async function testTrustedGift({ t, pool, setup, auth, table, provision, 
       const id = 'gift-stock-' + (++index), original = await seedFor(id, s => { s.inventory.bw.count = c.count;
         s.catalog.products.find(p => p.id === 'bw').inventoryManaged = c.managed; if (c.pending) giftOrder(s).sales[0].totalBaseQuantity = 12; });
       assert.equal((await runFor(id).app.execute(giftCommand(), login.credential)).status, 'committed'); const actual = await inspect(id);
-      assert.equal(actual.head.state.inventory.bw.count, c.count === null ? null : 0); assert.equal(actual.head.state.inventory.qd.count, null); assert.equal(actual.head.state.inventory.lm.count, 0);
+      assert.equal(actual.head.state.inventory.bw.count, c.count === null ? null : 0); assert.equal(actual.head.state.inventory.xl_green.count, null); assert.equal(actual.head.state.inventory.lm_can.count, 0);
       if (!c.pending && c.managed) { assert.equal(actual.head.state.ledger.at(-1).delta, -6); assert.equal(actual.head.state.ledger.at(-1).counted, c.count !== null); }
       else assert.deepEqual(actual.head.state.ledger, original.ledger);
       assert.deepEqual(actual.head.state.orders[0], original.orders[0]);

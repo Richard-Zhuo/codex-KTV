@@ -97,18 +97,18 @@ test('回归（Bug#3 已修）：换酒换入行带完整名称/单位快照', (
   const id = s.orders[0].id;
   s = apply(s, 'sale', { order: id, product: 'bw', spec: 'single', count: 1 });
   const sourceDrink = s.orders[0].sales[0].drinks[0];
-  s = apply(s, 'exchange', { order: id, line: `sale:${sourceDrink.id}`, product: 'qd', count: 1 });
-  const target = s.orders[0].sales[0].drinks.find(d => d.product === 'qd');
+  s = apply(s, 'exchange', { order: id, line: `sale:${sourceDrink.id}`, product: 'xl_green', count: 1 });
+  const target = s.orders[0].sales[0].drinks.find(d => d.product === 'xl_green');
   assert.ok(target, '换入行已存在');
-  assert.equal(target.productNameSnapshot, '青岛', '换入行有名称快照');
+  assert.equal(target.productNameSnapshot, '喜力（绿盖）', '换入行有名称快照');
   assert.equal(target.baseUnitSnapshot, '支', '换入行有单位快照');
-  assert.equal(target.productId, 'qd');
+  assert.equal(target.productId, 'xl_green');
   assert.equal(target.snapshotStatus, 'current');
   assert.equal(target.totalBaseQuantity, 1);
   // 改名后历史行展示不漂移
   s.user = 'administrator';
-  s = apply(s, 'updateCatalogProduct', { id: 'qd', name: '改名青岛' });
-  assert.equal(s.orders[0].sales[0].drinks.find(d => d.product === 'qd').productNameSnapshot, '青岛', '快照不随当前目录改名');
+  s = apply(s, 'updateCatalogProduct', { id: 'xl_green', name: '改名喜力' });
+  assert.equal(s.orders[0].sales[0].drinks.find(d => d.product === 'xl_green').productNameSnapshot, '喜力（绿盖）', '快照不随当前目录改名');
 });
 
 test('回归（Bug#4 已修）：无快照历史销售行显示「历史商品（id）」，不跟随当前目录改名', () => {

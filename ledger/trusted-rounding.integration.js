@@ -46,7 +46,7 @@ export async function testTrustedRounding({t,pool,setup,auth,table,provision,see
     for(const key of ['inventory','consumables','ledger','catalog','serial','user','clock','permissions','capabilities','administrator','reservations','deposits','expenses','procurements','incidents','handovers'])assert.deepEqual(actual.head.state[key],original[key]);
     for(const key of ['sales','otherCharges','time','createdAt','packageNameSnapshot','packagePriceCents','employeeId'])assert.deepEqual(order[key],old[key]);
     assert.deepEqual(actual.head.state.orders[0],original.orders[0]);assert.equal(actual.head.state.orders[0].room,null);
-    assert.equal(actual.head.state.inventory.qd.count,null);assert.equal(actual.head.state.inventory.bw.count,0);return records;
+    assert.equal(actual.head.state.inventory.xl_green.count,null);assert.equal(actual.head.state.inventory.bw.count,0);return records;
   };
   const decisionFacts=(actual,original,login,dbNow,action)=>{
     const order=paymentOrder(actual.head.state),review=order.roundingReview;

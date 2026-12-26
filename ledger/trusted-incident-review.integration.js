@@ -54,7 +54,7 @@ export async function testTrustedIncidentReviews({ t, pool, setup, auth, table, 
         for (const field of ['rooms', 'orders', 'inventory', 'ledger', 'serial', 'user', 'clock', 'permissions', 'capabilities', 'administrator'])
           assert.deepEqual(actual.head.state[field], before.head.state[field]);
         assert.equal(actual.head.state.orders[0].room, null); assert.equal(actual.head.state.inventory.bw.count, 0);
-        assert.equal(actual.head.state.inventory.qd.count, null);
+        assert.equal(actual.head.state.inventory.xl_green.count, null);
         assert.equal(actual.operations.length, 3); assert.equal(actual.audit.length, 3);
         const operation = actual.operations.find(row => row.operation_key === 'decide'), audit = actual.audit.find(row => row.operation_key === 'decide');
         assert.equal(operation.actor_principal_id, reviewer.principalId); assert.deepEqual(operation.terminal_result, result);

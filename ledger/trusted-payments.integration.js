@@ -33,7 +33,7 @@ export async function testTrustedPayments({ t, pool, setup, auth, table, provisi
     }
     assert.deepEqual(order.payments[0], paymentOrder(original).payments[0]);
     assert.deepEqual(state.orders[0], original.orders[0]); assert.equal(state.orders[0].room, null);
-    assert.equal(state.inventory.qd.count, null); assert.equal(state.inventory.bw.count, 0);
+    assert.equal(state.inventory.xl_green.count, null); assert.equal(state.inventory.bw.count, 0);
     for (const key of ['inventory','consumables','ledger','catalog','serial','user','clock','permissions','capabilities','administrator',
       'reservations','deposits','withdrawals','incidents','handovers','expenses','procurements']) assert.deepEqual(state[key], original[key]);
     for (const key of ['sales','otherCharges','packageNameSnapshot','packagePriceCents','time','createdAt','employeeId'])

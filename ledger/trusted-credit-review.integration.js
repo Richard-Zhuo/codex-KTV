@@ -42,7 +42,7 @@ export async function testTrustedCreditReviews({t,pool,setup,auth,table,provisio
         if(action==='reject'){assert.equal(order.credit,null);assert.deepEqual(order.creditHistory.slice(0,-1),creditOrder(original).creditHistory);}else assert.deepEqual(order.creditHistory,creditOrder(original).creditHistory);
         for(const field of ['rooms','inventory','consumables','ledger','user','clock','permissions','capabilities','administrator'])assert.deepEqual(actual.head.state[field],original[field]);
         assert.deepEqual(actual.head.state.orders[0],original.orders[0]);assert.equal(actual.head.state.orders[0].room,null);
-        assert.equal(actual.head.state.inventory.qd.count,null);assert.equal(actual.head.state.inventory.bw.count,0);
+        assert.equal(actual.head.state.inventory.xl_green.count,null);assert.equal(actual.head.state.inventory.bw.count,0);
         assert.equal(actual.operations.length,1);assert.equal(actual.audit.length,1);assert.equal(actual.operations[0].actor_principal_id,login.principalId);
         assert.deepEqual(actual.operations[0].terminal_result,result);assert.equal(actual.audit[0].actor_principal_id,login.principalId);
         const orderOfCalls=[run.calls.findIndex(c=>c.kind==='begin'),sqlAt(run,'ledger_heads','FOR UPDATE'),sqlAt(run,'auth_accounts','FOR UPDATE'),

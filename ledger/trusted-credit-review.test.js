@@ -71,7 +71,7 @@ for(const action of CREDIT_REVIEW_ACTIONS){
     for(const [field,value] of Object.entries(original))if(!['status','credit','creditHistory'].includes(field))assert.deepEqual(order[field],value);
     for(const field of ['rooms','inventory','consumables','ledger','user','permissions','clock','capabilities','administrator'])assert.deepEqual(head.state[field],f.state[field]);
     assert.deepEqual(head.state.orders[0],f.state.orders[0]);assert.equal(head.state.orders[0].room,null);
-    assert.equal(head.state.inventory.qd.count,null);assert.equal(head.state.inventory.bw.count,0);
+    assert.equal(head.state.inventory.xl_green.count,null);assert.equal(head.state.inventory.bw.count,0);
     assert.equal(head.revision,1);assert.equal(head.operationResults.size,1);assert.equal(head.audit.length,1);
   });
 

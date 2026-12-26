@@ -372,7 +372,7 @@ for (const action of CATALOG_TEST_ACTIONS) {
     const expected = transact(demo, action, payload, 'catalog-first'); expected.user = f.state.user; expected.clock = f.state.clock;
     assert.deepEqual(head.state, expected, 'same domain behavior in both modes');
     assert.deepEqual(head.state.orders, f.state.orders, 'known and unknown historical facts are immutable');
-    assert.equal(head.state.orders[1].room, null); assert.equal(head.state.inventory.bw.count, 0); assert.equal(head.state.inventory.qd.count, null);
+    assert.equal(head.state.orders[1].room, null); assert.equal(head.state.inventory.bw.count, 0); assert.equal(head.state.inventory.xl_green.count, null);
     if (action === 'createCatalogProduct') assert.deepEqual(head.state.inventory.synthetic_pack, { count: null, threshold: 10, unit: '包' });
     else assert.deepEqual(head.state.inventory, f.state.inventory);
     assert.equal(head.audit[0].actorId, f.auth.principalId); assert.equal(head.audit[0].action, action);

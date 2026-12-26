@@ -28,8 +28,8 @@ export async function testK05Reporting({ t,pool,setup,auth,table,provision,seed,
   if(source===sources.retail){
    assert.equal(order.room,null);assert.equal(order.businessDate,businessDateFor(context.dbNow,{timeZone:'Asia/Shanghai'}));
    assert.equal(order.businessDayRuleVersion,'cutoff-0600-v1');assert.equal(order.businessTimeZone,'Asia/Shanghai');
-   assert.equal(actual.head.state.inventory.bw.count,94);assert.equal(actual.head.state.inventory.qd.count,null);
-   assert.equal(actual.head.state.inventory.xl.count,0);
+   assert.equal(actual.head.state.inventory.bw.count,94);assert.equal(actual.head.state.inventory.xl_green.count,null);
+   assert.equal(actual.head.state.inventory.xl_white.count,0);
   }else{
    assert.equal(payments[0].approvedByPrincipalId,login.principalId);
    assert.deepEqual(order.credit.repayments.at(-1),payments[0]);assert.equal(order.credit.remaining,54500);

@@ -49,7 +49,7 @@ export async function testTrustedProcurement({ t, pool, setup, auth, table, prov
       assert.equal(expense.source, '采购'); assert.equal(expense.approver, ''); assert.equal(expense.approvedAt, '');
       for (const field of unchangedFields) assert.deepEqual(actual.head.state[field], original[field]);
       assert.deepEqual(actual.head.state.procurements[0], original.procurements[0]); assert.deepEqual(actual.head.state.expenses[0], original.expenses[0]);
-      assert.equal(actual.head.state.orders[0].room, null); assert.equal(actual.head.state.inventory.qd.count, null); assert.equal(actual.head.state.inventory.bw.count, 0);
+      assert.equal(actual.head.state.orders[0].room, null); assert.equal(actual.head.state.inventory.xl_green.count, null); assert.equal(actual.head.state.inventory.bw.count, 0);
       assert.equal(actual.operations.length, 1); assert.equal(actual.audit.length, 1);
       assert.equal(actual.operations[0].actor_principal_id, login.principalId); assert.deepEqual(actual.operations[0].terminal_result, result);
       assert.equal(actual.audit[0].actor_principal_id, login.principalId); assert.equal(actual.audit[0].action, 'procurement');

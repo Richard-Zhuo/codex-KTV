@@ -51,7 +51,7 @@ function assertNewPayments(state, actor, time, action) {
     assert.equal(payment.recordedByPrincipalId, actor); assert.equal(payment.person, null);
     assert.equal(payment.chargeId, action === 'collect' ? 'other:810' : 'settlement');
   }
-  assert.equal(state.inventory.qd.count, null); assert.equal(state.inventory.bw.count, 0);
+  assert.equal(state.inventory.xl_green.count, null); assert.equal(state.inventory.bw.count, 0);
   assert.equal(state.orders[0].room, null);
   return records;
 }

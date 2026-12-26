@@ -36,7 +36,7 @@ export async function testTrustedRepay({t,pool,setup,auth,table,provision,seed,i
    const {credit:newCredit,...rest}=order,{credit:priorCredit,...oldRest}=repayOrder(original);assert.deepEqual(rest,oldRest);
    for(const field of ['rooms','inventory','consumables','ledger','user','clock','permissions','capabilities','administrator'])assert.deepEqual(actual.head.state[field],original[field]);
    assert.deepEqual(actual.head.state.orders[0],original.orders[0]);assert.equal(actual.head.state.orders[0].room,null);
-   assert.equal(actual.head.state.inventory.qd.count,null);assert.equal(actual.head.state.inventory.bw.count,0);
+   assert.equal(actual.head.state.inventory.xl_green.count,null);assert.equal(actual.head.state.inventory.bw.count,0);
    assert.equal(actual.operations.length,1);assert.equal(actual.audit.length,1);assert.equal(actual.operations[0].actor_principal_id,login.principalId);
    assert.deepEqual(actual.operations[0].terminal_result,result);assert.equal(actual.audit[0].actor_principal_id,login.principalId);assert.equal(actual.audit[0].action,'repay');
    const sequence=[run.calls.findIndex(c=>c.kind==='begin'),sqlAt(run,'ledger_heads','FOR UPDATE'),sqlAt(run,'auth_accounts','FOR UPDATE'),

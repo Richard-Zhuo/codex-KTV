@@ -27,18 +27,18 @@ export async function testTrustedExchange({ t, pool, setup, auth, table, provisi
       const result = await run.app.execute(cmd, login.credential), actual = await inspect(id), state = actual.head.state, order = exchangeOrder(state);
       assert.equal(result.status, 'committed'); assert.equal(result.actorId, login.principalId); assert.equal(actual.head.revision, 1);
       assert.equal(run.executions(), 1); assert.equal(order.drinks[0].count, 17); assert.equal(order.drinks[1].count, 3);
-      assert.equal(state.inventory.lm.count, 53); assert.equal(state.inventory.soda0.count, 17);
-      assert.equal(state.inventory.qd.count, null); assert.equal(state.inventory.water.count, 0); assert.equal(state.orders[0].room, null);
+      assert.equal(state.inventory.lm_can.count, 53); assert.equal(state.inventory.soda0.count, 17);
+      assert.equal(state.inventory.xl_green.count, null); assert.equal(state.inventory.water.count, 0); assert.equal(state.orders[0].room, null);
       assert.equal(total(order), total(exchangeOrder(original))); assert.equal(order.exchanges.length, 1);
       assert.deepEqual(state.ledger.slice(-2).map(line => [line.product, line.delta, line.baseQuantityDelta, line.counted]),
-        [['lm', 3, 3, true], ['soda0', -3, -3, true]]);
+        [['lm_can', 3, 3, true], ['soda0', -3, -3, true]]);
       const dbNow = run.context().dbNow;
       assert.ok([...state.ledger.slice(-2), ...order.exchanges].every(line => line.person === login.principalId &&
         line.actualActorPrincipalId === login.principalId && line.time === dbNow));
       assert.equal(actual.operations.length, 1); assert.deepEqual(actual.operations[0].terminal_result, result);
       assert.equal(actual.operations[0].actor_principal_id, login.principalId); assert.equal(actual.audit.length, 1);
       assert.equal(actual.audit[0].actor_principal_id, login.principalId); assert.equal(actual.audit[0].action, 'exchange');
-      const expected = structuredClone(original); expected.inventory.lm.count += 3; expected.inventory.soda0.count -= 3;
+      const expected = structuredClone(original); expected.inventory.lm_can.count += 3; expected.inventory.soda0.count -= 3;
       exchangeOrder(expected).drinks[0].count -= 3; exchangeOrder(expected).drinks.push(order.drinks[1]);
       exchangeOrder(expected).exchanges.push(order.exchanges[0]); expected.ledger.push(...state.ledger.slice(-2));
       expected.serial += 3; expected.processed.push('first'); assert.deepEqual(state, expected);
@@ -105,12 +105,12 @@ export async function testTrustedExchange({ t, pool, setup, auth, table, provisi
     const login = await provision(['order.exchange']); let index = 0;
     for (const [sourceCount, targetCount] of [[50, 20], [0, 20], [null, 20], [50, null], [null, null]]) {
       const id = 'exchange-counted-' + (++index); await seed(id, state => { seedTrustedExchange(state);
-        state.inventory.lm.count = sourceCount; state.inventory.soda0.count = targetCount; });
+        state.inventory.lm_can.count = sourceCount; state.inventory.soda0.count = targetCount; });
       assert.equal((await runFor(id).app.execute(exchangeCommand(), login.credential)).status, 'committed');
-      const { head } = await inspect(id); assert.equal(head.state.inventory.lm.count, sourceCount === null ? null : sourceCount + 3);
+      const { head } = await inspect(id); assert.equal(head.state.inventory.lm_can.count, sourceCount === null ? null : sourceCount + 3);
       assert.equal(head.state.inventory.soda0.count, targetCount === null ? null : targetCount - 3);
       assert.deepEqual(head.state.ledger.slice(-2).map(line => [line.delta, line.counted]), [[3, sourceCount !== null], [-3, targetCount !== null]]);
-      assert.equal(head.state.inventory.qd.count, null); assert.equal(head.state.inventory.water.count, 0);
+      assert.equal(head.state.inventory.xl_green.count, null); assert.equal(head.state.inventory.water.count, 0);
     }
   });
 
@@ -118,13 +118,13 @@ export async function testTrustedExchange({ t, pool, setup, auth, table, provisi
     const login = await provision(['order.exchange']); let index = 0;
     for (const [sourceManaged, targetManaged] of [[false, true], [true, false], [false, false]]) {
       const id = 'exchange-unmanaged-' + (++index), original = await seed(id, state => { seedTrustedExchange(state);
-        state.catalog.products.find(p => p.id === 'lm').inventoryManaged = sourceManaged;
+        state.catalog.products.find(p => p.id === 'lm_can').inventoryManaged = sourceManaged;
         state.catalog.products.find(p => p.id === 'soda0').inventoryManaged = targetManaged; });
       assert.equal((await runFor(id).app.execute(exchangeCommand(), login.credential)).status, 'committed');
-      const { head } = await inspect(id); assert.equal(head.state.inventory.lm.count, sourceManaged ? 53 : 50);
+      const { head } = await inspect(id); assert.equal(head.state.inventory.lm_can.count, sourceManaged ? 53 : 50);
       assert.equal(head.state.inventory.soda0.count, targetManaged ? 17 : 20);
       assert.deepEqual(head.state.ledger.slice(1).map(line => [line.product, line.delta]),
-        [...(sourceManaged ? [['lm', 3]] : []), ...(targetManaged ? [['soda0', -3]] : [])]);
+        [...(sourceManaged ? [['lm_can', 3]] : []), ...(targetManaged ? [['soda0', -3]] : [])]);
       assert.equal(total(exchangeOrder(head.state)), total(exchangeOrder(original)));
     }
   });
@@ -135,13 +135,13 @@ export async function testTrustedExchange({ t, pool, setup, auth, table, provisi
       ['closed', {}, state => exchangeOrder(state).status = '已结账', /账单已变化/],
       ['zero', { count: 0 }, () => {}, /数量/], ['negative', { count: -1 }, () => {}, /数量/], ['fraction', { count: 1.5 }, () => {}, /数量/],
       ['overflow', { count: Number.MAX_SAFE_INTEGER + 1 }, () => {}, /数量/], ['line', { line: 'sale:999' }, () => {}, /超过可换/],
-      ['quantity', { count: 21 }, () => {}, /超过可换/], ['upward', { line: 'sale:601', product: 'lm' }, () => {}, /同级或更低/],
-      ['same', { product: 'lm' }, () => {}, /同级或更低/], ['selection', { product: 'drink' }, () => {}, /同级或更低/],
+      ['quantity', { count: 21 }, () => {}, /超过可换/], ['upward', { line: 'sale:601', product: 'lm_can' }, () => {}, /同级或更低/],
+      ['same', { product: 'lm_can' }, () => {}, /同级或更低/], ['selection', { product: 'drink' }, () => {}, /同级或更低/],
       ['unknown-product', { product: 'unknown' }, () => {}, /商品/],
       ['water-source', {}, state => { exchangeOrder(state).drinks[0].product = 'water'; exchangeOrder(state).drinks[0].productId = 'water'; }, /同级或更低/],
       ['target-zero', {}, state => state.inventory.soda0.count = 0, /库存不足/],
       ['target-short', {}, state => state.inventory.soda0.count = 2, /库存不足/],
-      ['missing-source-stock', {}, state => delete state.inventory.lm, /库存账/], ['missing-target-stock', {}, state => delete state.inventory.soda0, /库存账/]];
+      ['missing-source-stock', {}, state => delete state.inventory.lm_can, /库存账/], ['missing-target-stock', {}, state => delete state.inventory.soda0, /库存账/]];
     for (const [label, changes, prepare, message] of cases) {
       const id = 'exchange-rejection-' + label, original = await seed(id, state => { seedTrustedExchange(state); prepare(state); });
       const run = runFor(id), cmd = exchangeCommand('terminal', 0, changes), result = await run.app.execute(cmd, login.credential);
@@ -158,7 +158,7 @@ export async function testTrustedExchange({ t, pool, setup, auth, table, provisi
     for (const existing of [false, true]) {
       const id = 'exchange-history-' + existing, original = await seed(id, state => { seedTrustedExchange(state);
         if (existing) seedExistingExchangeTarget(state, '套餐');
-        for (const p of state.catalog.products.filter(p => ['lm', 'soda0'].includes(p.id))) {
+        for (const p of state.catalog.products.filter(p => ['lm_can', 'soda0'].includes(p.id))) {
           p.name = 'Current ' + p.id; p.active = false; for (const option of p.saleOptions) option.priceCents += 100;
         } });
       assert.equal((await runFor(id).app.execute(exchangeCommand(), login.credential)).status, 'committed');
@@ -240,7 +240,7 @@ export async function testTrustedExchange({ t, pool, setup, auth, table, provisi
     } finally { await setup.query('ALTER TABLE ' + table('ledger_success_audit') + ' DROP CHECK trusted_exchange_fault'); }
     assert.equal((await run.app.execute(cmd, login.credential)).status, 'committed'); const actual = await inspect(id);
     assert.equal(actual.head.revision, 1); assert.equal(actual.operations.length, 1); assert.equal(actual.audit.length, 1);
-    assert.equal(actual.head.state.inventory.lm.count, 53); assert.equal(actual.head.state.inventory.soda0.count, 17);
+    assert.equal(actual.head.state.inventory.lm_can.count, 53); assert.equal(actual.head.state.inventory.soda0.count, 17);
     assert.equal(actual.head.state.ledger.length, 3); assert.equal(exchangeOrder(actual.head.state).exchanges.length, 1);
   });
 
@@ -262,7 +262,7 @@ export async function testTrustedExchange({ t, pool, setup, auth, table, provisi
       assert.deepEqual(repeated[0], repeated[1]); assert.equal(repeated[0].status, 'committed'); assert.equal(retryA.executions() + retryB.executions(), 1);
       const saved = await inspect('exchange-same-key'); assert.equal(saved.head.revision, 1); assert.equal(saved.operations.length, 1); assert.equal(saved.audit.length, 1);
       for (const { head } of [actual, saved]) {
-        assert.equal(head.state.inventory.lm.count, 53); assert.equal(head.state.inventory.soda0.count, 17);
+        assert.equal(head.state.inventory.lm_can.count, 53); assert.equal(head.state.inventory.soda0.count, 17);
         assert.equal(head.state.ledger.length, 3); assert.equal(exchangeOrder(head.state).exchanges.length, 1);
         assert.equal(exchangeOrder(head.state).payments.length, 2); assert.equal(total(exchangeOrder(head.state)), 41100);
       }

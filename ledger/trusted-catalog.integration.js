@@ -27,7 +27,7 @@ export async function testTrustedCatalogCommands({ t, pool, setup, auth, table, 
       assert.equal(actual.operations[0].actor_principal_id, login.principalId); assert.equal(actual.operations[0].action, action);
       assert.equal(actual.audit[0].actor_principal_id, login.principalId); assert.equal(actual.audit[0].action, action);
       assert.deepEqual(state.orders, original.orders); assert.equal(state.orders[1].room, null);
-      assert.equal(state.inventory.bw.count, 0); assert.equal(state.inventory.qd.count, null);
+      assert.equal(state.inventory.bw.count, 0); assert.equal(state.inventory.xl_green.count, null);
       if (action === 'createCatalogProduct') {
         const product = state.catalog.products.find(item => item.id === 'synthetic_pack');
         assert.equal(product.name, payload.name); assert.deepEqual(product.saleOptions, payload.saleOptions);

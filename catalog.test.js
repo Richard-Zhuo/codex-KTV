@@ -10,14 +10,14 @@ test('默认目录使用稳定商品 ID、销售规格和基础库存单位', ()
   assert.equal(bw.baseUnit, '支');
   assert.deepEqual(saleOption(bw, 'dozen'), { id: 'dozen', name: '整打', baseQuantity: 12, priceCents: 11800 });
   assert.equal(inventoryProducts(DEFAULT_CATALOG).some(item => item.id === 'bw'), true);
-  assert.equal(consumableProducts(DEFAULT_CATALOG).some(item => item.id === 'cons_nuts'), true);
+  assert.equal(consumableProducts(DEFAULT_CATALOG).some(item => item.id === 'cons_tissue'), true);
 });
 
 test('套餐表达选择范围和实际基础数量，不保存套餐级库存开关', () => {
   const night = roomPackage(DEFAULT_CATALOG, '大房', 'night');
   assert.equal(night.openingGift.allowedProductIds.includes('bw'), true);
   assert.equal(night.openingGift.baseQuantityByProduct.bw, 24);
-  assert.equal(night.openingGift.baseQuantityByProduct.lm, 20);
+  assert.equal(night.openingGift.baseQuantityByProduct.lm_can, 20);
   assert.equal('affectsInventory' in night, false);
   assert.equal(night.components.some(component => component.kind === 'choice'), true);
 });
@@ -48,4 +48,32 @@ test('旧订单迁移保留历史成交金额，缺失价格与赠酒参考值�
   saleOption(findProduct(changedCatalog, 'bw'), 'dozen').priceCents = 12800;
   assert.equal(migrated.sales[0].amountCents, 11800);
   assert.equal(saleOption(findProduct(changedCatalog, 'bw'), 'dozen').priceCents, 12800);
+});
+test('生产目录只盘点22项可售商品和两项消耗品，赠饮按套餐打数计算', () => {
+  const ordinary = ['bw', 'xl_white', 'xl_green', 'redqd'];
+  const premium = ['lm_can', 'jbw'];
+  const drinks = ['drink0','drink1','drink2','drink3','soda0','soda1','soda2','soda3','water'];
+  const others = ['cig_xnj','cig_jz','cig_yhh','cig_yzh','betel_35','sunflower_seeds','peanuts'];
+  const managed = DEFAULT_CATALOG.products.filter(p => p.inventoryManaged);
+  assert.deepEqual(managed.map(p => p.id), [...ordinary,...premium,...drinks,...others,'cons_tissue','cons_straw']);
+  assert.deepEqual(consumableProducts(DEFAULT_CATALOG).map(p => p.id), ['cons_tissue','cons_straw']);
+  assert.deepEqual(DEFAULT_CATALOG.products.filter(p => p.openingGiftEligible).map(p => p.id), [...ordinary,...premium,'drink']);
+  for (const id of [...ordinary,...premium]) {
+    const p = findProduct(DEFAULT_CATALOG, id);
+    assert.equal(p.sellable, true);
+    assert.equal(p.exchangeLevel, premium.includes(id) ? 1 : 2);
+    assert.deepEqual(p.saleOptions.map(o => o.priceCents), premium.includes(id) ? [1150,6900,13800] : [1000,5900,11800]);
+  }
+  for (const id of [...others,'fruit']) {
+    const p = findProduct(DEFAULT_CATALOG, id);
+    assert.deepEqual([p.sellable,p.priceCategory,p.exchangeLevel,p.openingGiftEligible], [true,'OTHER',null,false]);
+    assert.equal(p.baseUnit, others.slice(0,5).includes(id) ? '包' : '份');
+  }
+  for (const pkg of DEFAULT_CATALOG.packages.filter(p => p.openingGift)) {
+    const gift = pkg.openingGift;
+    assert.deepEqual(gift.allowedProductIds, [...ordinary,...premium,'drink']);
+    assert.deepEqual(gift.mixedAllowedProductIds.slice().sort(), [...ordinary,...drinks].sort());
+    for (const id of gift.allowedProductIds)
+      assert.equal(gift.baseQuantityByProduct[id], pkg.giftSaleQuantity * (premium.includes(id) ? 10 : 12));
+  }
 });

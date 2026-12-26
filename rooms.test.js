@@ -147,7 +147,7 @@ test('前测·开房跨域原子性：首次配酒支数不符时房态/订单/�
   assert.throws(() => apply(s, 'open', { room: '333', beer: 'drink', initialMix: [{ product: 'drink0', count: q.bottles - 1 }] }), /首次配酒水合计必须是/);
   assert.deepEqual(s, before);
   // 配比正确则一次写入房态、订单、首次配酒流水
-  s = apply(s, 'open', { room: '333', beer: 'drink', initialMix: [{ product: 'drink0', count: 6 }, { product: 'xl', count: q.bottles - 6 }] });
+  s = apply(s, 'open', { room: '333', beer: 'drink', initialMix: [{ product: 'drink0', count: 6 }, { product: 'xl_white', count: q.bottles - 6 }] });
   assert.equal(room(s, '333').status, '营业中');
   assert.equal(s.orders[0].drinks.length, 2);
   assert.equal(s.ledger.filter(line => line.source === '开房首次配酒水').length, 2);

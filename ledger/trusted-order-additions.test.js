@@ -55,7 +55,7 @@ for(const action of ORDER_ADDITION_TEST_ACTIONS){
       Object.assign(additionOrder(expected).extras[0],{served:true,servedBy:f.auth.id,servedByPrincipalId:f.auth.id,servedAt:dbNow});
       assert.equal(total(order),36300);
     }
-    expected.processed.push('first');assert.deepEqual(head.state,expected);assert.equal(head.state.inventory.bw.count,0);assert.equal(head.state.inventory.qd.count,null);
+    expected.processed.push('first');assert.deepEqual(head.state,expected);assert.equal(head.state.inventory.bw.count,0);assert.equal(head.state.inventory.xl_green.count,null);
     assert.equal(head.operationResults.get('first').actorId,f.auth.id);assert.equal(head.audit[0].actorId,f.auth.id);
     assert.deepEqual(f.events,['head','account','session','grants','db-now','operation','transact']);
     assert.equal(f.context().dbNow,dbNow);assert.equal(Object.hasOwn(f.context(),'creditedEmployeeId'),false);

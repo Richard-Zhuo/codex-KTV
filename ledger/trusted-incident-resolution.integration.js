@@ -37,7 +37,7 @@ export async function testTrustedIncidentResolution({t,pool,setup,auth,table,pro
    assert.ok(order.every(i=>i>=0));assert.deepEqual(order,[...order].sort((a,b)=>a-b));assert.equal(borrows,1);assert.equal(run.calls.filter(c=>c.kind==='begin').length,1);
    assert.equal(run.calls.filter(c=>c.kind==='commit').length,1);assert.equal(run.calls.filter(c=>c.kind==='db-now').length,1);
    const [[after]]=await pool.execute('SELECT last_seen_at,idle_expires_at FROM '+table('auth_sessions')+' WHERE session_id=?',[login.sessionId]);assert.deepEqual(after,activity);
-   assert.equal(actual.head.state.orders[0].room,null);assert.equal(actual.head.state.inventory.bw.count,0);assert.equal(actual.head.state.inventory.qd.count,null);
+   assert.equal(actual.head.state.orders[0].room,null);assert.equal(actual.head.state.inventory.bw.count,0);assert.equal(actual.head.state.inventory.xl_green.count,null);
   }finally{await c.rollback();c.release();}
  });
  await t.test('resolveIncident: permission denied is nonterminal and granting permission allows the same key',async()=>{

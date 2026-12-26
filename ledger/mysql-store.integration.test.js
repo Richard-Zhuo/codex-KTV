@@ -124,7 +124,7 @@ test('MySQL 8.4 InnoDB ledger integration in jbhh_ktv_test',
           assert.deepEqual(actual.state.rooms,roomState);
           assert.equal(actual.state.rooms.some(room=>room.id==='RETAIL'||room.id===''),false);
           assert.equal(actual.state.inventory.bw.count,0);
-          assert.equal(actual.state.inventory.qd.count,null);
+          assert.equal(actual.state.inventory.xl_green.count,null);
         } finally {await freshPool.end();}
       });
 
@@ -143,7 +143,7 @@ test('MySQL 8.4 InnoDB ledger integration in jbhh_ktv_test',
         assert.equal(actual.head.state.orders[0].room, null);
         assert.equal(actual.head.state.orders[0].payments.length, 2);
         assert.equal(actual.head.state.inventory.bw.count, 12);
-        assert.equal(actual.head.state.inventory.qd.count, null);
+        assert.equal(actual.head.state.inventory.xl_green.count, null);
         for (const field of ['productNameSnapshot', 'saleOptionNameSnapshot', 'pricePerSaleUnitCents',
           'baseQuantityPerSaleUnit', 'totalBaseQuantity']) {
           assert.equal(actual.head.state.orders[0].sales[0][field], expectedSale[field]);
@@ -296,7 +296,7 @@ test('MySQL 8.4 InnoDB ledger integration in jbhh_ktv_test',
         await app('zero').execute(sale('zero-2', 1));
         const zero = await inspect('zero');
         assert.equal(zero.head.state.inventory.bw.count, 0);
-        assert.equal(zero.head.state.inventory.qd.count, null);
+        assert.equal(zero.head.state.inventory.xl_green.count, null);
       });
 
       await t.test('06:00 business date snapshot roundtrip preserves dates, history and actual payment timestamps', async () => {

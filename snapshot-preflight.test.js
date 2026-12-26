@@ -19,7 +19,7 @@ function fixture() {
   state.clock = at;
   state.user = 'shaoBoss';
   state.inventory.bw.count = 0;
-  state.inventory.qd.count = null;
+  state.inventory.xl_green.count = null;
   state.rooms[0].status = '营业中';
   state.rooms[0].order = 'D1';
   state.orders = [
@@ -40,7 +40,7 @@ function fixture() {
   state.ledger = [
     { id: 20, product: 'bw', delta: 10, counted: true, time: at },
     { id: 21, product: 'bw', delta: -10, counted: true, time: at },
-    { id: 22, product: 'qd', delta: -12, counted: false, time: at }
+    { id: 22, product: 'xl_green', delta: -12, counted: false, time: at }
   ];
   state.serial = 22;
   return state;
@@ -60,10 +60,10 @@ test('预检：只读原文校验和与 room/retail、付款、库存和房态�
   assert.equal(report.summary.payments.knownAmountCents, 17800);
   assert.deepEqual(report.summary.payments.byChannel.map(row => row.method).sort(), ['微信', '支付宝', '现金'].sort());
   assert.equal(report.summary.inventory.balances.find(row => row.productId === 'bw').count, 0);
-  assert.equal(report.summary.inventory.balances.find(row => row.productId === 'qd').count, null);
+  assert.equal(report.summary.inventory.balances.find(row => row.productId === 'xl_green').count, null);
   assert.equal(report.summary.inventory.movements.counted, 2);
   assert.equal(report.summary.inventory.movements.uncounted, 1);
-  assert.equal(report.summary.inventory.byProduct.find(row => row.productId === 'qd').uncountedDelta, -12);
+  assert.equal(report.summary.inventory.byProduct.find(row => row.productId === 'xl_green').uncountedDelta, -12);
   assert.equal(report.summary.rooms.activeLinks, 1);
 });
 
@@ -203,8 +203,8 @@ test('预检：重复执行不改变原始快照，未建账赠饮流水不抵�
   const first = preflightDemoSnapshot(raw);
   const second = preflightDemoSnapshot(raw);
   assert.deepEqual(second, first);
-  assert.equal(JSON.parse(raw).inventory.qd.count, null);
-  assert.equal(first.summary.inventory.byProduct.find(row => row.productId === 'qd').countedDelta, 0);
+  assert.equal(JSON.parse(raw).inventory.xl_green.count, null);
+  assert.equal(first.summary.inventory.byProduct.find(row => row.productId === 'xl_green').countedDelta, 0);
 });
 
 
@@ -212,7 +212,7 @@ test('预检：新旧金额与库存字段冲突时报错且不把矛盾付款�
   const state = fixture();
   state.orders[0].payments[0].amountCents = 1;
   state.orders[0].sales[0].amountCents = 2;
-  state.ledger[0].productId = 'qd';
+  state.ledger[0].productId = 'xl_green';
   state.ledger[0].baseQuantityDelta = 9;
   const report = preflightDemoSnapshot(JSON.stringify(state));
   assert.equal(report.status, 'error');

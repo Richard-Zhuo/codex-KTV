@@ -1,8 +1,8 @@
 // 房型套餐默认值构造。仅用于初始化、迁移和恢复演示数据；运行时唯一来源是 state.catalog。
-// 语义冻结（Phase 3）：与原 catalog.js 中的套餐构造区逐字节一致。
-const OPENING_GIFT_PRODUCTS = ['bw', 'xl', 'qd', 'redqd', 'lm', 'lm_can', 'jbw', 'drink'];
-const MIXABLE_OPENING_PRODUCTS = ['drink0', 'drink1', 'drink2', 'drink3', 'bw', 'xl', 'qd', 'redqd', 'soda0', 'soda1', 'soda2', 'soda3', 'water'];
-const HIGH_END_PRODUCTS = new Set(['lm', 'lm_can', 'jbw']);
+// 高等啤酒的每打 10 支只适用于开房赠饮。
+const OPENING_GIFT_PRODUCTS = ['bw', 'xl_white', 'xl_green', 'redqd', 'lm_can', 'jbw', 'drink'];
+const MIXABLE_OPENING_PRODUCTS = ['drink0', 'drink1', 'drink2', 'drink3', 'bw', 'xl_white', 'xl_green', 'redqd', 'soda0', 'soda1', 'soda2', 'soda3', 'water'];
+const HIGH_END_PRODUCTS = new Set(['lm_can', 'jbw']);
 
 const openingGiftQuantityByProduct = Object.fromEntries(
   OPENING_GIFT_PRODUCTS.map(id => [id, HIGH_END_PRODUCTS.has(id) ? 10 : 12])

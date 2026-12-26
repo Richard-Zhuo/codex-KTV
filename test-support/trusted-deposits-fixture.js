@@ -14,7 +14,7 @@ export function seedStoredDeposits(state) {
 }
 export function depositTestPayload(action) {
   if (action === 'deposit') return { room: 'V01', phone: ' 13800001234 ', name: ' Synthetic Guest ',
-    items: [{ product: 'bw', count: 6 }, { productId: 'lm', count: 3 }] };
+    items: [{ product: 'bw', count: 6 }, { productId: 'lm_can', count: 3 }] };
   if (action === 'withdraw') return { id: 101, identity: ' 1234 ', count: 2 };
   throw Error('Unknown storage fixture action');
 }

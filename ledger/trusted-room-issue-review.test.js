@@ -64,7 +64,7 @@ for (const action of ROOM_ISSUE_REVIEW_ACTIONS) {
     if (action === 'rejectRoomIssue') assert.deepEqual(head.state.rooms, f.state.rooms);
     for (const field of ['orders', 'inventory', 'ledger', 'user', 'clock', 'permissions', 'capabilities', 'administrator'])
       assert.deepEqual(head.state[field], f.state[field]);
-    assert.equal(head.state.inventory.bw.count, 0); assert.equal(head.state.inventory.qd.count, null);
+    assert.equal(head.state.inventory.bw.count, 0); assert.equal(head.state.inventory.xl_green.count, null);
     assert.equal(head.state.orders[0].room, null);
     assert.equal(head.operationResults.get(cmd.operationKey).actorId, REVIEWER_PRINCIPAL); assert.equal(head.audit[0].actorId, REVIEWER_PRINCIPAL);
     assert.deepEqual(f.events, ['head', 'account', 'session', 'grants', 'db-now', 'operation', 'transact']);

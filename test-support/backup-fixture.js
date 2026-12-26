@@ -42,7 +42,7 @@ export async function withBackupFixture(work) {
     config:{environment:'test',database:'jbhh_ktv_test',storeId,ledgerId,applicationCommit},
     confirmation:firstInstallConfirmation(ledgerPlan),initiatedBy:'synthetic-drill',env:process.env})).status,'initialized');
   const state=initialState();for(const r of state.rooms)r.status=String.fromCodePoint(0x5f85,0x6e05,0x6d01);
-  for(const stock of [...Object.values(state.inventory),...Object.values(state.consumables)])stock.count=1000;state.inventory.qd.count=null;
+  for(const stock of [...Object.values(state.inventory),...Object.values(state.consumables)])stock.count=1000;state.inventory.xl_green.count=null;
   const encoded=encodeLedgerSnapshot(state);await pool.execute('UPDATE ledger_heads SET state_json=?,state_checksum=? WHERE ledger_id=?',[encoded.json,encoded.checksum,ledgerId]);
   const authStore=createMySqlAuthStore({pool,database:'jbhh_ktv_test'}),auth=createAuthService({store:authStore,rateLimiter:createMemoryLoginRateLimiter()}),login=await auth.login({loginIdentifier:people[0].loginIdentifier,password:secret});assert.equal(login.ok,true);
   const store=createMySqlLedgerStore({pool,database:'jbhh_ktv_test',ledgerId,bindSessionRevalidation:authStore.bindSessionRevalidation});

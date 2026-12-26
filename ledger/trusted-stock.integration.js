@@ -36,7 +36,7 @@ export async function testTrustedStock({ t, pool, setup, auth, table, provision,
           if (action === 'consumableStock') { assert.equal(review.openedBefore, 3); assert.equal(review.openedAfter, 2); }
           for (const field of ['orders', 'inventory', 'consumables', 'ledger', 'notices', 'user', 'clock', 'permissions', 'capabilities', 'administrator'])
             assert.deepEqual(actual.head.state[field], original[field]);
-          assert.equal(stockBalance(actual.head.state, action).count, count); assert.equal(actual.head.state.inventory.qd.count, null);
+          assert.equal(stockBalance(actual.head.state, action).count, count); assert.equal(actual.head.state.inventory.xl_green.count, null);
           assert.equal(actual.head.state.orders[0].room, null); assert.equal(actual.head.state.orders[0].sales[0].pricePerSaleUnitCents, null);
           assert.equal(actual.operations.length, 1); assert.equal(actual.audit.length, 1);
           assert.equal(actual.operations[0].actor_principal_id, login.principalId); assert.deepEqual(actual.operations[0].terminal_result, result);

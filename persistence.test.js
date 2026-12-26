@@ -79,7 +79,7 @@ test('启动补值链：旧订单字段回填、失效预订房复位、消耗�
   assert.equal(m0.sales[0].bottles, 2);
   assert.equal(m0.sales[0].drinks.length, 1);
   assert.equal(m0.bonusGifts.length, 0);
-  assert.ok(migrated.consumables.cons_nuts, '消耗品整表补位');
+  assert.ok(migrated.consumables.cons_tissue, '消耗品整表补位');
 });
 
 test('身份归一化：别名映射到当前身份，淘汰身份回落 shaoBoss', () => {

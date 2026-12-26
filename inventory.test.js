@@ -15,7 +15,7 @@ function opened(beer = 'bw', room = '333') { let s = initialState(); s.clock = a
 
 test('目录基线：默认目录结构、套餐数量与 schemaVersion 冻结', () => {
   assert.equal(DEFAULT_CATALOG.schemaVersion, 2);
-  assert.equal(DEFAULT_CATALOG.products.length, 23);
+  assert.equal(DEFAULT_CATALOG.products.length, 27);
   assert.equal(DEFAULT_CATALOG.packages.length, 8);
   assert.deepEqual(DEFAULT_CATALOG.packages.map(p => p.id), [
     'room.small.day', 'room.medium.day', 'room.large.day', 'room.vip.day',
@@ -29,7 +29,7 @@ test('目录基线：默认目录结构、套餐数量与 schemaVersion 冻结',
   assert.deepEqual(small.openingGift.baseQuantityByProduct.bw, 12);
   const large = DEFAULT_CATALOG.packages.find(p => p.id === 'room.large.night');
   assert.equal(large.giftSaleQuantity, 2);
-  assert.deepEqual(large.openingGift.baseQuantityByProduct.lm, 20);
+  assert.deepEqual(large.openingGift.baseQuantityByProduct.lm_can, 20);
   // 白天纯唱无赠饮
   const day = DEFAULT_CATALOG.packages.find(p => p.id === 'room.small.day');
   assert.equal(day.openingGift, null);
@@ -143,19 +143,19 @@ test('盘点审核：库存已变化时批准被拒（乐观校验）', () => {
 test('消耗品库存：opened 语义、来源文案与审核通过写 openedAt', () => {
   let s = initialState(); s.clock = at('12:00');
   s.user = 'wife';
-  assert.throws(() => apply(s, 'consumableStock', { product: 'cons_nuts', count: -1, opened: 0 }), /消耗品数量应为非负整数/);
-  s = apply(s, 'consumableStock', { product: 'cons_nuts', count: 5, opened: 1, reason: '期初' });
+  assert.throws(() => apply(s, 'consumableStock', { product: 'cons_tissue', count: -1, opened: 0 }), /消耗品数量应为非负整数/);
+  s = apply(s, 'consumableStock', { product: 'cons_tissue', count: 5, opened: 1, reason: '期初' });
   const request = s.inventoryReviews[0];
   assert.equal(request.kind, 'consumable');
   assert.equal(request.source, '消耗品期初建账');
   assert.equal(request.openedBefore, 0);
   assert.equal(request.openedAfter, 1);
-  assert.throws(() => apply(s, 'consumableStock', { product: 'cons_nuts', count: 6, opened: 1, reason: '再盘' }), /该消耗品已有库存盘点待审核/);
+  assert.throws(() => apply(s, 'consumableStock', { product: 'cons_tissue', count: 6, opened: 1, reason: '再盘' }), /该消耗品已有库存盘点待审核/);
   s.user = 'shaoBoss';
   s = apply(s, 'approveInventory', { request: request.id });
-  assert.equal(s.consumables.cons_nuts.count, 5);
-  assert.equal(s.consumables.cons_nuts.opened, 1);
-  assert.ok(s.consumables.cons_nuts.openedAt);
+  assert.equal(s.consumables.cons_tissue.count, 5);
+  assert.equal(s.consumables.cons_tissue.opened, 1);
+  assert.ok(s.consumables.cons_tissue.openedAt);
   const entry = s.ledger.find(item => item.kind === 'consumable');
   assert.equal(entry.counted, true);
   assert.equal(entry.delta, 5);
@@ -270,4 +270,17 @@ test('后测：房间增购与独立零售共用同一成交与扣库管道', ()
   assert.deepEqual(saleLedger.map(entry => [entry.source, entry.delta]), [['加购销售', -1], ['零售销售', -2]]);
   // 两条销售行快照结构一致（同一成交规则）
   assert.deepEqual(Object.keys(roomSale).sort(), Object.keys(retail.sales[0]).sort());
+});
+test('新增商品分别扣库存，付费果盘不改套餐配品', () => {
+  const s = opened();
+  const extras = structuredClone(s.orders[0].extras);
+  const ids = ['cig_xnj','cig_jz','cig_yhh','cig_yzh','betel_35','sunflower_seeds','peanuts','fruit'];
+  const items = ids.map(product => ({ product, count: product === 'peanuts' ? 2 : 1 }));
+  const next = apply(s,'sale',{ order:s.orders[0].id, items });
+  assert.deepEqual(next.orders[0].sales.map(line => line.amount), [2200,2800,3800,4000,3500,300,600,2000]);
+  assert.deepEqual(next.orders[0].extras, extras);
+  for (const {product,count} of items.slice(0,-1))
+    assert.equal(next.inventory[product].count, s.inventory[product].count - count);
+  assert.equal(next.inventory.fruit, undefined);
+  assert.equal(next.inventory.nuts, undefined);
 });
