@@ -5,6 +5,7 @@ import { POLICY_ATTRIBUTE_IDS } from '../ledger/command-policy.js';
 import { total,outstanding } from '../sales.js';
 import { orderPaymentCredit } from '../financial-adjustments.js';
 import { BusinessRejection } from '../shared/business-error.js';
+import { mergeDestination, mergedOrderAncestors } from '../rooms.js';
 export function checkRecoveryInvariants(data,manifest) {
  const blockers=[],add=code=>blockers.push({code});
  const accounts=rowsOf(data,'auth_accounts'),accountIds=new Set(accounts.map(r=>r.principal_id));
@@ -30,6 +31,8 @@ export function checkRecoveryInvariants(data,manifest) {
   const busy=new Set();
   for(const room of state.rooms){if(room.order){if(!ids.has(room.order)||busy.has(room.order))add('RECOVERY_ROOM_REFERENCE');busy.add(room.order);}}
   for(const order of state.orders){
+   if(order.mergedIntoOrderId||order.status==='已合并')try{mergeDestination(state,order);if(busy.has(order.id))add('RECOVERY_MERGE_ROOM_REFERENCE');}catch(error){if(!(error instanceof BusinessRejection))throw error;add('RECOVERY_MERGE_REFERENCE');}
+   else if(order.mergedPackages?.length)try{mergedOrderAncestors(state,order);}catch(error){if(!(error instanceof BusinessRejection))throw error;add('RECOVERY_MERGE_REFERENCE');}
    if(order.status===String.fromCodePoint(0x8425,0x4e1a,0x4e2d)&&order.kind!=='retail'&&!state.rooms.some(r=>r.id===order.room&&r.order===order.id))add('RECOVERY_ROOM_EXCLUSIVITY');
    for(const p of order.payments??[]){payments++;if(!Number.isSafeInteger(p.amount)||p.amount<0)add('RECOVERY_PAYMENT_AMOUNT');if(p.paymentId){if(paymentIds.has(p.paymentId)||!p.occurredAt||!p.recordedByPrincipalId)add('RECOVERY_PAYMENT_IDENTITY');paymentIds.add(p.paymentId);}}
    try {

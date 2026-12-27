@@ -20,7 +20,7 @@ import { backDialog, closeDialogs, renderDialog, render, persist, toast, openDia
 import { roomIssueEvidenceFields, roomIssueEvidenceMarkup, initialMixRow, saleItemRow, catalogSaleOptionRow, paymentRow, depositItemRow, stepper } from './ui/forms.js';
 import { showRoom, openRoom, openBookingDialog } from './ui/dialogs/rooms.js';
 import { activateRoomCardOnKey } from './ui/pages/rooms.js';
-import { showOrder, giftDialog, saleDialog, otherChargeDialog, exchangeDialog, collectDialog, collectPaymentPayload, checkout, creditDialog } from './ui/dialogs/orders.js';
+import { showOrder, giftDialog, saleDialog, otherChargeDialog, exchangeDialog, collectDialog, collectPaymentPayload, checkout, creditDialog, roomMoveDialog, billDue } from './ui/dialogs/orders.js';
 import { retailDialog, retailCreditPayload, staffBookingDialog } from './ui/dialogs/retail.js';
 import { openDepositDialog } from './ui/dialogs/deposits.js';
 import { expenseDialog, procurementDialog, incidentDialog, resolveIncidentDialog } from './ui/dialogs/operations.js';
@@ -170,9 +170,10 @@ document.addEventListener('click',async e=>{
     else if(a==='otherCharge')otherChargeDialog(id);
     else if(a==='gift')giftDialog(id);
     else if(a==='exchange')exchangeDialog(id);
-    else if(a==='serveExtra')await commit('serveExtra',{order:id,product:target.dataset.product},globalThis.crypto?.randomUUID?.() || `serve-${id}-${target.dataset.product}-${Date.now()}`);
+    else if(a==='serveExtra')await commit('serveExtra',{order:id,product:target.dataset.product,...(target.dataset.extraIndex!==undefined?{extraIndex:Number(target.dataset.extraIndex)}:{})},globalThis.crypto?.randomUUID?.() || `serve-${id}-${target.dataset.product}-${Date.now()}`);
     else if(a==='collect')collectDialog(id);
     else if(a==='checkout')checkout(id);
+    else if(a==='transferRoom'||a==='mergeRooms')roomMoveDialog(id,a==='mergeRooms');
     else if(a==='credit')creditDialog(id);
     else if(a==='clearSignature'){const c=document.querySelector('#signature');c.getContext('2d').clearRect(0,0,c.width,c.height);delete c.dataset.signed;}
     else if(a==='step'){const input=target.closest('.stepper').querySelector('input');input.value=Math.max(1,Math.min(Number(input.max),Number(input.value)+Number(target.dataset.delta)));input.dispatchEvent(new Event('input',{bubbles:true}));}
@@ -304,7 +305,7 @@ document.addEventListener('submit',async e=>{
         if(a==='settle') {
           d.differenceType='免零';
           const order=ctx.state.orders.find(o=>o.id===d.order);
-          if(order&&outstanding(order)-d.payments.reduce((n,p)=>n+p.amount,0)>1000&&!String(d.differenceNote??'').trim())throw Error('超过10元抹零请填写说明');
+          if(order&&billDue(order)-d.payments.reduce((n,p)=>n+p.amount,0)>1000&&!String(d.differenceNote??'').trim())throw Error('超过10元抹零请填写说明');
         }
       }
       if(a==='retailSale'){
@@ -338,7 +339,11 @@ document.addEventListener('submit',async e=>{
         d.active=Boolean(f.elements.active?.checked); d.basePriceCents=cents(d.basePriceCents); d.includedValueCents=cents(d.includedValueCents); d.priceCents=d.basePriceCents+d.includedValueCents; d.sortOrder=Number(d.sortOrder);
       }
       if (!FORMAL) f.dataset.key ||= globalThis.crypto?.randomUUID?.() || `op-${Date.now()}-${Math.random()}`;
-      await commit(a,d,f.dataset.key);
+      const outcome=await commit(a,d,f.dataset.key);
+      if (['transferRoom','mergeRooms'].includes(a) && (!FORMAL||outcome?.refreshed)) {
+        const target=ctx.state.rooms.find(r=>r.id===d.targetRoom&&r.status==='营业中');
+        if(target&&ctx.state.orders.some(o=>o.id===target.order&&o.status==='营业中'))renderDialog(()=>showOrder(target.order));
+      }
     }
   }catch(error){const message=f.querySelector('.form-error');if(message && f.isConnected)message.textContent=error.message;}
   finally{ctx.busy=false;if(FORMAL)updateConnectionStatus();if(submit)submit.disabled=false;if(photo)photo.disabled=false;}

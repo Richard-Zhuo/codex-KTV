@@ -26,10 +26,12 @@ import { productIdOf } from './catalog.js';
 import { orderPaymentCredit, netReceipts, cashDrawerFacts, validateOriginalPayment } from './financial-adjustments.js';
 import { readTrustedDrawer } from './handover.js';
 import { BusinessRejection } from './shared/business-error.js';
+import { isMergedArchive, mergeDestination, mergedOrderAncestors } from './rooms.js';
 
 
 const reportUuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 function cancellationState(order) {
+  if (order?.mergedIntoOrderId || order?.status === '已合并') return isMergedArchive(order) ? 'merged' : 'unknown';
   const c = order?.cancellation;
   if (!c && order?.status !== '\u5df2\u64a4\u5355') return 'active';
   return order?.status === '\u5df2\u64a4\u5355' && c?.status === 'CANCELLED' && c.orderId === order.id &&
@@ -60,7 +62,8 @@ export function reportPeriodMatch(order, clock, reportPeriod, businessDateRange)
   return reportDateKey(clock) === reportDateKey(order.time);
 }
 export function reportOrder(state, roomId, reportPeriod, businessDateRange) {
-  const orders = state.orders.filter(order=>order.kind!=='retail' && order.room===roomId && reportPeriodMatch(order, businessDateRange ? undefined : state.clock, reportPeriod, businessDateRange)).sort((a,b)=>Date.parse(a.time)-Date.parse(b.time));
+  const candidates=businessDateRange?selectRevenueOrders(state,businessDateRange).orders:state.orders.filter(order=>!isMergedArchive(order)&&reportPeriodMatch(order,state.clock,reportPeriod));
+  const orders = candidates.filter(order=>order.kind!=='retail' && order.room===roomId).sort((a,b)=>Date.parse(a.time)-Date.parse(b.time));
   if (!orders.length) return null;
   const base=orders.reduce((sum,order)=>sum+Number(order.packageBaseCents ?? order.base ?? 0),0), gift=orders.reduce((sum,order)=>sum+Number(order.packageGiftValueCents ?? order.gift ?? 0),0);
   return { ...orders.at(-1), periodOrders:orders, packageBaseCents:base, packageGiftValueCents:gift, base, gift, drinks:orders.flatMap(order=>order.drinks||[]), extras:orders.flatMap(order=>order.extras||[]), sales:orders.flatMap(order=>order.sales||[]), otherCharges:orders.flatMap(order=>order.otherCharges||[]), bonusGifts:orders.flatMap(order=>order.bonusGifts||[]), payments:orders.flatMap(order=>order.payments||[]), rounding:orders.reduce((sum,order)=>sum+Number(order.rounding||0),0), status:orders.at(-1).status, voucher:orders.find(order=>order.voucher)?.voucher };
@@ -130,7 +133,7 @@ export function reportViewModel(state, reportPeriod, query) {
   // Explicit date and timestamp intervals are separate server inputs, never derived from demo clock.
   const revenue = query ? selectRevenueOrders(state, query) : null;
   const cashFlow = query ? selectPaymentFlows(state, query.paymentInterval) : null;
-  const periodOrders=revenue ? revenue.orders : state.orders.filter(order=>reportPeriodMatch(order, state.clock, reportPeriod)), roomOrders=periodOrders.filter(order=>order.kind!=='retail'), retailOrders=periodOrders.filter(order=>order.kind==='retail');
+  const periodOrders=revenue ? revenue.orders : state.orders.filter(order=>!isMergedArchive(order)&&reportPeriodMatch(order, state.clock, reportPeriod)), roomOrders=periodOrders.filter(order=>order.kind!=='retail'), retailOrders=periodOrders.filter(order=>order.kind==='retail');
   const rows=state.rooms.map(room=>({room,order:reportOrder(state, room.id, reportPeriod, query)})).filter(row=>row.order).map(row=>({...row,sales:(row.order.sales||[]).reduce((sum,line)=>sum+Number(line.amountCents ?? line.amount ?? 0),0), other:(row.order.otherCharges||[]).reduce((sum,line)=>sum+Number(line.amountCents ?? line.amount ?? 0),0)}));
   const totals=reportTotals(periodOrders), roomTotals=reportTotals(roomOrders);
   const roomSales=roomOrders.flatMap(order=>order.sales||[]).reduce((sum,line)=>sum+Number(line.amountCents ?? line.amount ?? 0),0);
@@ -159,8 +162,15 @@ export function selectRevenueOrders(state, { fromBusinessDate, toBusinessDate })
     } else {
       const status = cancellationState(order);
       if (status === 'unknown') ambiguities.push({ code: 'ORDER_CANCELLATION_UNVERIFIABLE', orderId: order.id });
-      else if (order.businessDate >= fromBusinessDate && order.businessDate < toBusinessDate)
+      else if (status === 'merged') {
+        try { mergeDestination(state,order); } catch(error) { if (!(error instanceof BusinessRejection)) throw error; ambiguities.push({code:'ORDER_MERGE_UNVERIFIABLE',orderId:order.id}); }
+      }
+      else if (order.businessDate >= fromBusinessDate && order.businessDate < toBusinessDate) {
+        if (order.mergedPackages?.length) {
+          try {mergedOrderAncestors(state,order);} catch(error) {if(!(error instanceof BusinessRejection))throw error;ambiguities.push({code:'ORDER_MERGE_UNVERIFIABLE',orderId:order.id});continue;}
+        }
         (status === 'cancelled' ? cancelledOrders : orders).push(order);
+      }
     }
   }
   return { orders, cancelledOrders, ambiguities, complete: ambiguities.length === 0 };

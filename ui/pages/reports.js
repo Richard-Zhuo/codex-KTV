@@ -37,7 +37,7 @@ export function reportLineTime(value){
   return `${p.month}/${p.day} ${p.hour}:${p.minute}`;
 }
 export function orderDetailsMarkup(orders){
-  return orders.map(o=>`<article class="panel report-order"><div class="split"><b>${esc(o.room??'零售')} · ${esc(o.businessDate)}</b><b>${reportMoney(o.totalCents)}</b></div>${[...o.sales.map(s=>({...s,label:`${s.name} × ${s.quantity??'待核对'}（${s.unit}）`})),...o.otherCharges.map(s=>({...s,label:s.name}))].sort((a,b)=>(Date.parse(a.time)||0)-(Date.parse(b.time)||0)).map(s=>`<div class="bill-line"><span>${esc(reportLineTime(s.time))} ${esc(s.label)}</span><b>${reportMoney(s.amountCents)}</b></div>`).join('')}</article>`).join('');
+  return orders.map(o=>`<article class="panel report-order"><div class="split"><b>${esc(o.room??'零售')} · ${esc(o.businessDate)}</b><b>${reportMoney(o.totalCents)}</b></div>${[...o.sales.map(s=>({...s,label:`${s.name} × ${s.quantity??'待核对'}（${s.unit}）`})),...o.otherCharges.map(s=>({...s,label:s.name})),...(o.mergedPackages||[]).map(p=>({...p,label:`合并自 ${p.room} · 房费/套餐`}))].sort((a,b)=>(Date.parse(a.time)||0)-(Date.parse(b.time)||0)).map(s=>`<div class="bill-line"><span>${esc(reportLineTime(s.time))} ${esc(s.label)}</span><b>${reportMoney(s.amountCents)}</b></div>`).join('')}</article>`).join('');
 }
 export function staffReportMarkup(staff,selected='all'){
   const line=(label,value)=>`<div class="bill-line"><span>${esc(label)}</span><b>${esc(value)}</b></div>`;

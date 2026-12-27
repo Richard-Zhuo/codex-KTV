@@ -12,6 +12,10 @@ import { DEFAULT_CATALOG, roomPackage, assertCatalogPackagePrices, product, sale
 import { consumeNuts, need, recordInventoryChange } from './inventory.js';
 import { slot } from './shared/time.js';
 import { USERS, effectiveUser, requireTrustedPermission, assertTrustedExecutionContext, AuthorizationDenied } from './shared/identity.js';
+import { total, effectiveRoundingCents } from './sales.js';
+import { orderPaymentCredit, netReceipts, validateOriginalPayment, adjustablePaymentBalance } from './financial-adjustments.js';
+import { readTrustedDrawer } from './handover.js';
+import { BUSINESS_DAY_POLICY } from './shared/business-day.js';
 
 export const RESERVATION_SOURCES = ['线下', '手机', '座机', '美团', '抖音'];
 export const OPENING_SOURCES = ['', '美团', '抖音'];
@@ -101,6 +105,124 @@ function roomIssueEvidence(data) {
 }
 function pendingRoomIssueReview(s, roomId) { return (s.roomIssueReviews ||= []).find(request => request.room === roomId && request.status === '待审核'); }
 export function release(s, order) { const r = s.rooms.find(r => r.order === order.id); if (r) { r.status = '待清洁'; r.order = null; } }
+
+// Archived orders retain their original identity, never a second copy of money or stock.
+const mergeArrays = ['drinks','resolvedComponents','extras','sales','otherCharges','bonusGifts','giftRequests','payments','exchanges','financialAdjustments','mergedPackages'];
+export function isMergedArchive(order) {
+  return order?.kind==='room' && order.status === '已合并' && typeof order.mergedIntoOrderId === 'string' && order.mergedIntoOrderId !== order.id &&
+    order.mergeArchive?.version === 1 && Array.isArray(order.mergeArchive.paymentIds) && Array.isArray(order.mergeArchive.adjustmentIds) &&
+    order.packageBaseCents === 0 && order.packageGiftValueCents === 0 && order.base === 0 && order.gift === 0 &&
+    mergeArrays.every(key => Array.isArray(order[key]) && order[key].length === 0) && !order.credit && !order.cancellation && effectiveRoundingCents(order)===0 &&
+    ['paymentIds','adjustmentIds'].every(key=>new Set(order.mergeArchive[key]).size===order.mergeArchive[key].length&&order.mergeArchive[key].every(id=>typeof id==='string'&&id)) &&
+    Number.isSafeInteger(order.mergeArchive.totalCents)&&order.mergeArchive.totalCents>=0 && typeof order.mergeArchive.fromRoom==='string' && typeof order.mergeArchive.toRoom==='string' &&
+    typeof order.mergeArchive.actualActorPrincipalId==='string' && Number.isFinite(Date.parse(order.mergeArchive.occurredAt));
+}
+export function mergeDestination(state, order) {
+  const seen = new Set();
+  const sources=[];
+  while (order?.mergedIntoOrderId || order?.status === '已合并') {
+    if (!isMergedArchive(order) || seen.has(order.id)) throw new BusinessRejection('合并归档无法核对');
+    seen.add(order.id);
+    sources.push(order);
+    const next = state.orders.filter(o => o.id === order.mergedIntoOrderId);
+    if (next.length !== 1 || next[0].kind !== 'room' || next[0].businessDate!==order.businessDate || next[0].businessDayRuleVersion!==order.businessDayRuleVersion || next[0].businessTimeZone!==order.businessTimeZone) throw new BusinessRejection('合并目标无法核对');
+    order = next[0];
+  }
+  for (const source of sources) {
+    if(!Array.isArray(order.payments)||!Array.isArray(order.mergedPackages)||!Array.isArray(order.financialAdjustments))throw new BusinessRejection('合并账单结构无法核对');
+    if (source.mergeArchive.paymentIds.some(id=>order.payments?.filter(p=>p.paymentId===id).length!==1) ||
+        source.mergeArchive.adjustmentIds.some(id=>order.financialAdjustments?.filter(a=>a.adjustmentId===id).length!==1) ||
+        order.mergedPackages?.filter(p=>p.chargeId==='merged-open:'+source.id).length!==1) throw new BusinessRejection('合并归档流水无法核对');
+  }
+  return order;
+}
+export function mergedOrderAncestors(state, order) {
+  const ancestors=state.orders.filter(o => o !== order && (o.mergedIntoOrderId || o.status === '已合并') && mergeDestination(state,o).id === order.id);
+  const packages=order.mergedPackages??[];
+  if(!Array.isArray(packages)||packages.length!==ancestors.length||ancestors.some(o=>packages.filter(p=>p.chargeId==='merged-open:'+o.id).length!==1))throw new BusinessRejection('合并套餐来源无法核对');
+  return ancestors;
+}
+// Historical handover signatures retain the order ID at the time of recording.
+export function mergedFactOrigin(state, order, factId, key) {
+  const seen = new Set();
+  for (;;) {
+    if (seen.has(order.id)) throw new BusinessRejection('合并流水来源循环');
+    seen.add(order.id);
+    const sources = state.orders.filter(o => o.mergedIntoOrderId === order.id && o.mergeArchive?.[key]?.includes(factId));
+    if (!sources.length) return order.id;
+    if (sources.length !== 1 || !isMergedArchive(sources[0])) throw new BusinessRejection('合并流水来源无法核对');
+    mergeDestination(state,sources[0]);
+    order = sources[0];
+  }
+}
+export function roomMergeBlocker(state, order) {
+  if (!order || order.status !== '营业中' || order.kind !== 'room' || order.cancellation || order.mergedIntoOrderId) return '账单已变化';
+  if (order.deviceWorkflowId || order.deviceControl?.mode === 'required') return '设备绑定房间暂不能转房或合并';
+  if (order.credit || (order.giftRequests || []).some(r => !['已批准','已驳回'].includes(r.status)) ||
+      order.roundingReview && !['已批准','已驳回'].includes(order.roundingReview.status) || (order.roundingHistory || []).some(r => r.roundingReview && !['已批准','已驳回'].includes(r.roundingReview.status)) ||
+      (state.financialRequests || []).some(r => r.orderId === order.id && !['已执行','已驳回'].includes(r.status))) return '请先处理完待审核项后再合并';
+  if (order.voucher || order.voucherRedemptionId || effectiveRoundingCents(order) || (order.creditHistory || []).length) return '本单含平台券、已生效优惠或历史挂账，暂不能安全合并';
+  return '';
+}
+export function moveRoomOrder(s, action, data, execution = {mode:'demo'}) {
+  const context = execution.mode === 'trusted' ? assertTrustedExecutionContext(execution.context) : null;
+  const merging = action === 'mergeRooms';
+  if (context) { requireTrustedPermission(context,'room.open'); if (merging) requireTrustedPermission(context,'payment.settle'); }
+  else { need(s, [], 'room.open'); if (merging) need(s, [], 'payment.settle'); }
+  if (!data || Object.keys(data).length !== 2 || typeof data.order !== 'string' || typeof data.targetRoom !== 'string') throw new BusinessRejection('请选择有效的目标房间');
+  const order = s.orders.find(o => o.id === data.order), from = s.rooms.find(r => r.id === order?.room), to = s.rooms.find(r => r.id === data.targetRoom);
+  if (!order || order.kind !== 'room' || order.status !== '营业中' || order.cancellation || !from || from.status !== '营业中' || from.order !== order.id || !to || from === to || s.rooms.filter(r=>r.order===order.id).length!==1) throw new BusinessRejection('源房账单或目标房间已变化');
+  if (order.deviceWorkflowId || order.deviceControl?.mode === 'required') throw new BusinessRejection('设备绑定房间暂不能转房或合并');
+  const at = context?.dbNow ?? s.clock, actor = context?.principalId ?? s.user;
+  if (!merging) {
+    if (to.status !== '空闲' || to.order !== null || pendingRoomIssueReview(s,to.id)) throw new BusinessRejection('只能转入空闲房间');
+    (order.roomTransfers ??= []).push({fromRoom:from.id,toRoom:to.id,occurredAt:at,actualActorPrincipalId:actor});
+    order.room = to.id;
+  } else {
+    const target = s.orders.find(o=>o.id===to.order);
+    if (to.status !== '营业中' || !target || target.room !== to.id || s.rooms.filter(r=>r.order===target.id).length!==1) throw new BusinessRejection('只能合并到营业中房间');
+    const blocker = roomMergeBlocker(s,order) || roomMergeBlocker(s,target); if (blocker) throw new BusinessRejection(blocker);
+    if (context && (!/^\d{4}-\d{2}-\d{2}$/.test(order.businessDate??'') || !Number.isFinite(Date.parse(order.businessDate+'T00:00:00Z')) || new Date(order.businessDate+'T00:00:00Z').toISOString().slice(0,10)!==order.businessDate || order.businessDate !== target.businessDate || order.businessDayRuleVersion!==BUSINESS_DAY_POLICY.version || order.businessDayRuleVersion !== target.businessDayRuleVersion || !order.businessTimeZone || order.businessTimeZone !== target.businessTimeZone)) throw new BusinessRejection('不同营业日或营业日无法核对的账单暂不能合并');
+    mergedOrderAncestors(s,order);mergedOrderAncestors(s,target);
+    for(const o of [order,target]) if((s.financialRequests||[]).some(r=>r.orderId===o.id&&!o.payments.some(p=>p.paymentId===r.originalPaymentId))) throw new BusinessRejection('付款申请关联无法核对');
+    for(const key of ['sales','otherCharges']) {
+      const ids=new Set((target[key]||[]).map(l=>l.batch??l.id));
+      if((order[key]||[]).some(l=>ids.has(l.batch??l.id)))throw new BusinessRejection('两单费用编号冲突，暂不能合并');
+    }
+    if (context) for (const o of [order,target]) for (const p of o.payments) adjustablePaymentBalance(s,o.id,p.paymentId);
+    for(const o of [order,target])if(!Number.isSafeInteger(total(o))||total(o)<0||orderPaymentCredit(o)>total(o))throw new BusinessRejection('账单金额无法安全核对');
+    const sourceTotal=total(order), before = sourceTotal+total(target), paid = orderPaymentCredit(order)+orderPaymentCredit(target), receipts = netReceipts(order)+netReceipts(target);
+    const drawer = context && (s.handovers||[]).some(h=>h.trustedHandoverVersion) ? readTrustedDrawer(s) : null;
+    if (![before,paid,receipts].every(Number.isSafeInteger)) throw new BusinessRejection('合并金额超出安全范围');
+    const base = order.packageBaseCents ?? order.base ?? 0, gift = order.packageGiftValueCents ?? order.gift ?? 0;
+    const packages = order.mergedPackages || [];
+    const ownBase = base-packages.reduce((n,p)=>n+p.baseCents,0), ownGift=gift-packages.reduce((n,p)=>n+p.giftCents,0);
+    if (![ownBase,ownGift].every(n=>Number.isSafeInteger(n)&&n>=0)) throw new BusinessRejection('合并套餐金额无法核对');
+    const chargeId = 'merged-open:'+order.id;
+    const paymentIds = order.payments.map(p=>p.paymentId).filter(Boolean), adjustmentIds=(order.financialAdjustments||[]).map(a=>a.adjustmentId);
+    const previousOpeningIds=new Set(packages.flatMap(p=>p.openingPaymentIds||[]));
+    const openingPaymentIds=order.payments.filter(p=>p.chargeId==='open'&&p.paymentId&&!previousOpeningIds.has(p.paymentId)).map(p=>p.paymentId);
+    const packageRow={chargeId,room:from.id,time:order.time,releasedAt:at,person:order.openedBy??order.person,creditedEmployeeId:order.creditedEmployeeId??order.employeeId,packageId:order.packageId,packageNameSnapshot:order.packageNameSnapshot,baseCents:ownBase,giftCents:ownGift,openingPaymentIds};
+    target.packageBaseCents = target.base = (target.packageBaseCents??target.base??0)+base;
+    target.packageGiftValueCents = target.gift = (target.packageGiftValueCents??target.gift??0)+gift;
+    target.packagePriceCents = target.base+target.gift;
+    target.mergedPackages = [...(target.mergedPackages||[]),packageRow,...packages];
+    // Formal payment records remain byte-for-byte unchanged. Only legacy demo payments
+    // without identity need a local charge label to avoid consuming the wrong opening fee.
+    for (const p of order.payments) if (p.chargeId === 'open' && !p.paymentId) p.chargeId = chargeId;
+    for (const key of mergeArrays.filter(k=>k!=='mergedPackages')) { target[key]=[...(target[key]||[]),...(order[key]||[])]; order[key]=[]; }
+    for (const r of s.financialRequests||[]) if (r.orderId===order.id) { r.originalOrderId??=order.id; r.orderId=target.id; }
+    order.mergeArchive={version:1,fromRoom:from.id,toRoom:to.id,occurredAt:at,actualActorPrincipalId:actor,paymentIds,adjustmentIds,baseCents:base,giftCents:gift,totalCents:sourceTotal};
+    order.mergedIntoOrderId=target.id; order.status='已合并'; order.mergedPackages=[];
+    order.packageBaseCents=order.base=order.packageGiftValueCents=order.gift=order.packagePriceCents=0;
+    if (total(target)!==before || orderPaymentCredit(target)!==paid || netReceipts(target)!==receipts || !isMergedArchive(order)) throw new BusinessRejection('合并账务不守恒');
+    mergeDestination(s,order);mergedOrderAncestors(s,target);
+    if (context) for (const p of target.payments) {validateOriginalPayment(s,target.id,p.paymentId);adjustablePaymentBalance(s,target.id,p.paymentId);}
+    if (drawer && readTrustedDrawer(s).expectedCash!==drawer.expectedCash) throw new BusinessRejection('合并交班现金不守恒');
+  }
+  from.order=null; from.status='待清洁';
+  if (!merging) { to.order=order.id; to.status='营业中'; }
+}
 
 // —— 命令层：由 rules.js 的 transact 分支委托调用，参数与原分支一致 ——
 

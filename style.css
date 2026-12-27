@@ -313,3 +313,6 @@ body[data-app-entry="staff"] .formal-brand{font-size:24px;gap:6px}.page-title-ro
 [data-theme="dark"] .brand-online[data-connection-state="busy"]{color:#ffc46b}
 [data-theme="dark"] .brand-online[data-connection-state="offline"]{color:#ff8888}
 .inventory-fold>summary{cursor:pointer;font-size:20px;font-weight:700;padding:12px 0}
+
+.room-move-actions{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.action-grid .room-move-actions button:last-child{grid-column:auto}.action-grid .room-move-actions button:only-child{grid-column:1/-1}

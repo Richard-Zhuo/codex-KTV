@@ -262,6 +262,21 @@ test('sensitive action names route exactly through the single trusted execute po
   }
 });
 
+test('转房与合并必须经过原正式 HTTP 会话、同源及 CSRF 保护',async t=>{
+ const calls=[],f=await start({application:{async execute(command,credential){calls.push({command,credential});return {status:'committed'};}}});t.after(f.close);
+ const signed=await login(f),cookie=signed.cookie.split(';')[0],csrf=signed.body.csrfToken;
+ for(const action of ['transferRoom','mergeRooms']){
+  const path='/api/v1/commands/'+action,body={operationKey:action,expectedRevision:7,payload:{order:'synthetic-order',targetRoom:'V02'}};
+  const before=calls.length;
+  assert.equal((await request(f,path,{method:'POST',body})).status,401);
+  assert.equal((await request(f,path,{method:'POST',cookie,body})).body.error.code,'csrf_denied');
+  assert.equal((await request(f,path,{method:'POST',cookie,csrf,origin:'https://attacker.example',body})).body.error.code,'csrf_denied');
+  assert.equal(calls.length,before);
+  assert.equal((await request(f,path,{method:'POST',cookie,csrf,body})).status,200);
+  assert.deepEqual(calls.at(-1).command,{action,...body});assert.equal(calls.at(-1).credential.tokenDigest.length,32);
+ }
+});
+
 
 test('重置密码接口必须登录、同源CSRF且不回显密码',async t=>{
  const f=await start();t.after(f.close);const good=await login(f);const cookie=good.cookie.split(';')[0],csrf=good.body.csrfToken;

@@ -43,8 +43,15 @@ export function buildReportSheets(report){
     const notes=[];
     for(const p of o.channels)if(p.method!=='微信'&&p.amountCents!==0)notes.push(moneyText(p.amountCents)+' '+p.method);
     if(o.unpaidCents>0)notes.push(moneyText(o.unpaidCents)+' 未付');
+    for(const p of o.mergedPackages||[]) notes.push('合并自 '+p.room);
     const roomName=o.kind==='retail'?'零售':o.room;
     if(o.unpaidCents>0)d.notes.push(roomName+'房 '+moneyText(o.unpaidCents)+' 未付');
+    for(const p of o.mergedPackages||[]) {
+      d.notes.push(roomName+'房 合并自 '+p.room);
+      d.rooms++;
+      if(p.time&&p.releasedAt&&Date.parse(p.releasedAt)>=Date.parse(p.time)){d.hours+=(Date.parse(p.releasedAt)-Date.parse(p.time))/3600000;d.known++;}
+      else d.missing++;
+    }
     const counts=new Map(beerIds.map(id=>[id,0]));let beverage=0;
     for(const s of o.sales){if(counts.has(s.productId)){if(s.baseQuantity===null){counts.set(s.productId,null);}else if(counts.get(s.productId)!==null)counts.set(s.productId,counts.get(s.productId)+s.baseQuantity/12);}else if(s.category==='drink'){if(s.baseQuantity===null){beverage=null;}else if(beverage!==null)beverage+=s.baseQuantity/12;}}
     for(const s of o.opening){if(counts.has(s.productId)){if(!Number.isSafeInteger(s.quantity)){counts.set(s.productId,null);}else if(counts.get(s.productId)!==null)counts.set(s.productId,counts.get(s.productId)+s.quantity/(premiumOpening.has(s.productId)?10:12));}else if(s.category==='drink'||s.category==='drink-choice'){if(!Number.isSafeInteger(s.quantity))beverage=null;else if(beverage!==null)beverage+=s.quantity/12;}}

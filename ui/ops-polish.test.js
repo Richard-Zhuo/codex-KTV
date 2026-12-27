@@ -39,3 +39,10 @@ test('本人不显示代录，其他员工映射姓名，未知 UUID 不显示',
 test('增购按6支向下取整为半打，不改变实际支数',()=>{
  for(const [count,label] of [[0,'不足半打'],[5,'不足半打'],[6,'半打'],[11,'半打'],[12,'1打'],[17,'1打'],[18,'1打半'],[23,'1打半'],[24,'2打'],[29,'2打'],[30,'2打半'],[35,'2打半']])assert.equal(purchasedHalfDozens(count),label);
 });
+test('转房和合并双列紧邻结账上方，确认提交仍走原正式命令流程',()=>{
+ const source=readFileSync(new URL('./dialogs/orders.js',import.meta.url),'utf8'),css=readFileSync(new URL('../style.css',import.meta.url),'utf8'),app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+ assert.match(source,/roomMoveActions\(o,allowedPermission\).*btn\('结账'/);
+ assert.match(css,/\.room-move-actions\{grid-column:1\/-1;display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+ assert.match(app,/const outcome=await commit\(a,d,f\.dataset\.key\)/);
+ assert.match(app,/\['transferRoom','mergeRooms'\]\.includes\(a\).*outcome\?\.refreshed/);
+});

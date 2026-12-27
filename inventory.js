@@ -5,6 +5,7 @@
 // 权限闸门与自审授权经 ctx 注入（need／authorizeReviewer），避免对 rules.js 的循环依赖。
 import { BusinessRejection } from './shared/business-error.js';
 import { product } from './catalog.js';
+import { mergedOrderAncestors } from './rooms.js';
 import { effectiveUser, hasPermission, hasRole, assertTrustedExecutionContext, requireTrustedPermission, AuthorizationDenied } from './shared/identity.js';
 
 export function need(state, roles, permission = '') { const user = effectiveUser(state); if (permission ? !hasPermission(user, permission) : !hasRole(user, roles)) throw new BusinessRejection('当前身份没有操作权限，请切换到对应演示身份'); }
@@ -46,6 +47,9 @@ export function recordInventoryChange(state, id, delta, source, time, related = 
 
 // Cancellation is based on counted, order-linked movements, never on menu quantities.
 export function cancellationStockOptions(state, order) {
+  const ancestors = mergedOrderAncestors(state,order);
+  if (ancestors.length && [order,...ancestors].some(o=>o.inventoryOrderLinksVersion!==1)) return {items:[],allAllowed:false,partialAllowed:false};
+  const linkedIds = new Set([order.id,...ancestors.map(o=>o.id)]);
   const legacy = order.inventoryOrderLinksVersion !== 1;
   // Old exchange movements lacked orderId: even linked sales may already have been returned.
   if (legacy && (order.exchanges || []).length) return {items:[], allAllowed:false, partialAllowed:false};
@@ -54,7 +58,7 @@ export function cancellationStockOptions(state, order) {
     !(order.bonusGifts || []).some(g => !g.portions));
   const net = new Map(), seen = new Set();
   for (const row of state.ledger || []) {
-    if (row.orderId !== order.id || row.counted !== true) continue;
+    if (!linkedIds.has(row.orderId) || row.counted !== true) continue;
     const id = row.productId ?? row.product, delta = row.baseQuantityDelta ?? row.delta;
     if (row.kind === 'consumable' || seen.has(row.id) || typeof id !== 'string' ||
         !Number.isSafeInteger(delta) || (row.delta !== undefined && row.delta !== delta) ||

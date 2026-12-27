@@ -15,11 +15,11 @@ const extraLabels = { nuts: '小吃', fruit: '果盘' };
 
 function roomExtraActions(order) {
   if (!allowedPermission('order.serveExtra')) return '';
-  const extras = (order?.extras || []).filter(extra => extraLabels[extra.product]);
+  const extras = (order?.extras || []).map((extra,index)=>({...extra,index})).filter(extra => extraLabels[extra.product]);
   if (!extras.length || extras.every(extra => extra.served)) return '';
   return `<div class="room-extra-actions" aria-label="配品上桌状态">${extras.map(extra => {
     const label = extraLabels[extra.product];
-    return `<button type="button" class="extra-button ${extra.served?'served':''}" data-action="serveExtra" data-id="${order.id}" data-product="${extra.product}" ${extra.served?'disabled':''}>${label}${extra.served?' · 已上':''}</button>`;
+    return `<button type="button" class="extra-button ${extra.served?'served':''}" data-action="serveExtra" data-id="${order.id}" data-product="${extra.product}" data-extra-index="${extra.index}" ${extra.served?'disabled':''}>${label}${extra.served?' · 已上':''}</button>`;
   }).join('')}</div>`;
 }
 

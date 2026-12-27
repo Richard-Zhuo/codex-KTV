@@ -4,6 +4,7 @@ import { need } from './inventory.js';
 import { collected, PAYMENT_METHODS } from './sales.js';
 import { assertTrustedExecutionContext, requireTrustedPermission } from './shared/identity.js';
 import { cashDrawerFacts } from './financial-adjustments.js';
+import { mergedFactOrigin } from './rooms.js';
 
 const HANDOVER_VERSION = 'drawer-v2';
 const BOUNDARY_VERSION = 'cash-fact-set-v2';
@@ -18,7 +19,7 @@ function paymentBoundary(state) {
   for (const order of state.orders) {
     for (const [index, payment] of (order.payments || []).entries()) {
       if (!payment || typeof payment !== 'object') fail();
-      const signature = JSON.stringify([order.id, payment.method, payment.amount, payment.occurredAt ?? null,
+      const signature = JSON.stringify([mergedFactOrigin(state,order,payment.paymentId,'paymentIds'), payment.method, payment.amount, payment.occurredAt ?? null,
         payment.recordedByPrincipalId ?? null, payment.approvedByPrincipalId ?? null, payment.time ?? null]);
       const trusted = UUID.test(payment.paymentId) && validTime(payment.occurredAt) &&
         typeof payment.recordedByPrincipalId === 'string' && Boolean(payment.recordedByPrincipalId) &&

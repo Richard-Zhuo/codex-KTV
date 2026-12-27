@@ -1,11 +1,12 @@
-import { outstanding } from '../sales.js';
-import { adjustablePaymentBalance, validateOriginalPayment, cashOutBalance } from '../financial-adjustments.js';
+import { outstanding, collectableCharges, nextCollectCharge } from '../sales.js';
+import { adjustablePaymentBalance, validateOriginalPayment, cashOutBalance, netReceipts } from '../financial-adjustments.js';
 import { authorizeReviewCommand, createTrustedReviewFacts } from '../ledger/command-policy.js';
 import { BusinessRejection } from '../shared/business-error.js';
 import { mergeCatalog } from '../catalog.js';
 import { cancellationStockOptions } from '../inventory.js';
 import { businessSessionFor, retailBusinessSessionFor } from '../shared/business-session.js';
 import { assertTrustedExecutionContext } from '../shared/identity.js';
+import { roomMergeBlocker } from '../rooms.js';
 
 const readRooms = ['room.open', 'room.reserve', 'room.clean', 'room.issue',
   'room.issue.approve', 'order.sale', 'order.exchange', 'order.gift',
@@ -84,7 +85,13 @@ const credit = (value, context, grants) => {
 function retailUnpaid(value) {
   try {return outstanding(value);} catch(e) {if(e instanceof BusinessRejection)return null;throw e;}
 }
+function mergedBillFacts(value) {
+  if (!value.mergedPackages?.length) return {};
+  try {return {unpaidCents:outstanding(value),netReceiptsCents:netReceipts(value),collectibleCharges:collectableCharges(value),nextCollectChargeId:nextCollectCharge(value)?.id??null};}
+  catch(error){if(!(error instanceof BusinessRejection))throw error;return {unpaidCents:null,netReceiptsCents:null,collectibleCharges:null,nextCollectChargeId:null};}
+}
 const order = (value, context, grants) => ({
+  ...mergedBillFacts(value),
   ...(value.kind==='retail'&&['待审批挂账','已挂账','待收尾款'].includes(value.status)?{unpaidCents:retailUnpaid(value)}:{}),
   ...pick(value, ['id', 'kind', 'room', 'time', 'createdAt', 'businessDate',
     'businessDayRuleVersion', 'businessState', 'deviceWorkflowId', 'openingOperationKey', 'deviceControl', 'businessSession', 'person', 'recordedBy', 'employeeId', 'openedBy',
@@ -93,6 +100,8 @@ const order = (value, context, grants) => ({
     'packageGiftValueCents', 'base', 'gift', 'period', 'rounding',
     'roundingType', 'roundingNote', 'roundingPolicyVersion', 'roundingBasisCents']),
   voucher: value.voucher ? pick(value.voucher, ['provider', 'covered', 'status']) : null,
+  mergedPackages: rows(value.mergedPackages, item=>pick(item,['chargeId','room','time','baseCents','giftCents'])),
+  roomTransfers: rows(value.roomTransfers,item=>pick(item,['fromRoom','toRoom','occurredAt'])),
   drinks: rows(value.drinks, drink),
   extras: rows(value.extras, item => pick(item, ['product', 'productId',
     'productNameSnapshot', 'count', 'served'])),
@@ -306,7 +315,7 @@ export function projectEmployeeWorkspace(state, context, {
       item.actualActorPrincipalId === context.principalId ||
     grants.has('room.open') &&
       item.actualActorPrincipalId === context.principalId),
-    item => order(item, context, grants));
+    item => ({...order(item, context, grants),...(grants.has('room.open')&&grants.has('payment.settle')&&item.kind==='room' ? {mergeBlocker:roomMergeBlocker(state,item)} : {})}));
   if (sections.catalog) {
     workspace.catalog = catalog(mergeCatalog(state.catalog));
     if (businessTimeZone) {

@@ -6,6 +6,7 @@ import { orderBusinessDaySnapshot } from './shared/business-day.js';
 import { PAYMENT_METHODS } from './sales.js';
 import { readTrustedDrawer } from './handover.js';
 import { cancellationStockPlan, recordInventoryChange } from './inventory.js';
+import { mergedFactOrigin } from './rooms.js';
 
 export const FINANCIAL_ACTIONS = Object.freeze(['cancelOrder', 'cashOut', 'reversePayment', 'refundPayment', 'approveFinancialAdjustment', 'rejectFinancialAdjustment']);
 const kinds = ['PAYMENT_REVERSAL', 'REFUND', 'CASH_OUT'];
@@ -61,7 +62,12 @@ function adjustments(order) {
 // Billing credit deliberately excludes refunds: returning money does not create debt.
 export function orderPaymentCredit(order, chargeId) {
   const adjusted = adjustments(order);
-  return sum(rows(order.payments).filter(p => chargeId === undefined || p.chargeId === chargeId)
+  const mergedOpening=new Map();
+  for(const pkg of rows(order.mergedPackages)) for(const id of rows(pkg.openingPaymentIds)) {
+    if(!uuid(id)||mergedOpening.has(id)||!text(pkg.chargeId)||!pkg.chargeId.startsWith('merged-open:')||paymentInOrder(order,id).chargeId!=='open')fail();
+    mergedOpening.set(id,pkg.chargeId);
+  }
+  return sum(rows(order.payments).filter(p => chargeId === undefined || (mergedOpening.get(p.paymentId)??p.chargeId) === chargeId)
     .map(p => p.amount - (adjusted.get(p.paymentId)?.reversed ?? 0)));
 }
 export function netReceipts(order) {
@@ -213,7 +219,7 @@ export function cashDrawerFacts(state) {
       if (a.kind === 'REFUND' && (!uuid(a.drawerHandoverId) || !handovers.has(a.drawerHandoverId)))
         throw new BusinessRejection('Cash drawer refund attribution requires audited reconciliation');
       add({ factId: a.adjustmentId, kind: a.kind, amount: a.amount, drawerHandoverId: a.drawerHandoverId ?? null,
-        signature: JSON.stringify([order.id, a.adjustmentId, a.kind, a.originalPaymentId, a.amount, a.reason,
+        signature: JSON.stringify([mergedFactOrigin(state,order,a.adjustmentId,'adjustmentIds'), a.adjustmentId, a.kind, a.originalPaymentId, a.amount, a.reason,
           a.actualActorPrincipalId, a.occurredAt, a.businessDate, a.businessDayRuleVersion, a.businessTimeZone,
           a.requestId, a.refundChannel ?? null, a.refundFundingSource ?? null, a.affectsCurrentDrawer ?? null, a.drawerHandoverId ?? null]) });
     }

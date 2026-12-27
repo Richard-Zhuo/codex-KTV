@@ -1,5 +1,7 @@
 ## 运营界面候选
 
+转房／合并：`rooms.js` 的 `moveRoomOrder`、`mergeDestination`、`mergedFactOrigin`，由 `rules.js`、`ledger/command-policy.js`、`ledger/trusted-execution.js` 和 `http/registry.js` 接入原可信提交；`financial-adjustments.js`、`inventory.js`、`handover.js` 保留资金与库存身份，`reporting.js`、`http/report-details.js`、`ui/report-export.js` 负责归档筛选和报表。前端入口 `ui/dialogs/orders.js`，定向测试 `ledger/trusted-open.test.js`、`ledger/command-policy.test.js`、`http/auth.test.js`、`recovery/invariants.test.js`。
+
 正式报表：`ui/pages/reports.js`、`ui/api-client.js`、`http/query.js`。密码重置：`http/api.js`、`auth/service.js`、`auth/mysql-store.js`。定向用例：`ui/ops-polish.test.js`、`auth/auth.test.js`。
 
 ## 手机端房态和凭证

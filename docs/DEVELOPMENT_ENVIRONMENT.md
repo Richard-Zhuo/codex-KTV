@@ -1,5 +1,7 @@
 ## 2026-12-26 运营优化定向测试
 
+转房／合并核心定向：`npm test -- --test-isolation=none ledger/trusted-open.test.js ledger/command-policy.test.js recovery/invariants.test.js http/auth.test.js ui/ops-polish.test.js shared/release-allowlist.test.js`。常规隔离复验使用 `node --test` 加同一测试清单；真实 MySQL、设备绑定与手机验收另计，且不得把同进程结果冒充真实集成证据。
+
 `npm test -- ui/ops-polish.test.js auth/auth.test.js http/auth.test.js http/financial-report.test.js http/admin-query.test.js ledger/command-policy.test.js ledger/trusted-rounding.test.js rounding-limit.test.js rounding-finality.test.js sales.test.js rules.test.js characterization-core.test.js shared/release-allowlist.test.js`
 
 当前沙箱出现 spawn EPERM，尚无通过证据。不要将语法检查代替测试。

@@ -10,7 +10,7 @@ import { BusinessRejection } from './shared/business-error.js';
 import { hasDrinkPurchase, DEFAULT_CATALOG, cloneCatalog, mergeCatalog, assertCatalogPackagePrices, product, saleOption, inventoryProducts, consumableProducts, categoryLabel, productIdOf } from './catalog.js';
 import { consumeNuts, need, recordInventoryChange, submitStock, submitConsumableStock, decideInventory } from './inventory.js';
 import { submitSale, submitRetailSale, collectPayment, settleOrder, payOrder, decideRounding, applyCredit, decideCredit, submitRepay, decideRepayment } from './sales.js';
-import { canExchange, release, openRoom, reserveRoom, cancelReservation, cleanRoom, markRoomIssue, clearRoomIssue, decideRoomIssue } from './rooms.js';
+import { canExchange, release, openRoom, reserveRoom, cancelReservation, cleanRoom, markRoomIssue, clearRoomIssue, decideRoomIssue, moveRoomOrder } from './rooms.js';
 import { submitDeposit, withdrawDeposit } from './deposits.js';
 import { submitExpense, decideExpense } from './expenses.js';
 import { submitProcurement } from './procurement.js';
@@ -231,7 +231,8 @@ function executeOrderAddition(s, action, data, person, time, execution = { mode:
     order.otherCharges.push({ id: ++s.serial, batch, category, item: category === '其他' ? customItem : category, amount: data.amount, person, time,
       ...(context ? { actualActorPrincipalId: context.principalId } : {}) });
   } else {
-    const extra = (order.extras || []).find(item => item.product === data.product);
+    const extra = data.extraIndex===undefined ? (order.extras || []).find(item => item.product === data.product) :
+      Number.isSafeInteger(data.extraIndex) && data.extraIndex>=0 && order.extras?.[data.extraIndex]?.product===data.product ? order.extras[data.extraIndex] : null;
     if (!extra) throw new BusinessRejection('该账单没有这项配品');
     if (extra.served) throw new BusinessRejection('这项配品已经标记已上');
     extra.served = true; extra.servedAt = time; extra.servedBy = person;
@@ -284,7 +285,7 @@ export function transact(original, action, data = {}, key, execution = { mode: '
   if (!execution || !['demo', 'trusted'].includes(execution.mode)) throw TypeError('事务执行模式无效');
   const context = execution.mode === 'trusted' ? assertTrustedExecutionContext(execution.context) : null;
   if (!context && FINANCIAL_ACTIONS.includes(action)) throw new AuthorizationDenied('financial-trusted-only');
-  if (context && ![...FINANCIAL_ACTIONS, 'clean', 'markRoomIssue', 'clearRoomIssue', 'approveRoomIssue', 'rejectRoomIssue', ...CATALOG_COMMAND_ACTIONS, 'cancelReservation', 'deposit', 'withdraw', 'reserve', 'sale', 'retailSale', ...ORDER_ADDITION_ACTIONS, 'exchange', 'stock', 'consumableStock', 'approveInventory', 'rejectInventory', 'gift', 'approveGift', 'rejectGift', 'expense', 'approveExpense', 'rejectExpense', 'credit', 'approve', 'reject', 'repay', 'approveRepayment', 'rejectRepayment', 'incident', 'resolveIncident', 'approveIncidentResolution', 'rejectIncidentResolution', 'procurement', 'collect', 'pay', 'settle', 'approveRounding', 'rejectRounding', 'handover', 'open'].includes(action)) throw new AuthorizationDenied('trusted-action-not-enabled');
+  if (context && ![...FINANCIAL_ACTIONS, 'clean', 'markRoomIssue', 'clearRoomIssue', 'approveRoomIssue', 'rejectRoomIssue', ...CATALOG_COMMAND_ACTIONS, 'cancelReservation', 'deposit', 'withdraw', 'reserve', 'sale', 'retailSale', ...ORDER_ADDITION_ACTIONS, 'exchange', 'stock', 'consumableStock', 'approveInventory', 'rejectInventory', 'gift', 'approveGift', 'rejectGift', 'expense', 'approveExpense', 'rejectExpense', 'credit', 'approve', 'reject', 'repay', 'approveRepayment', 'rejectRepayment', 'incident', 'resolveIncident', 'approveIncidentResolution', 'rejectIncidentResolution', 'procurement', 'collect', 'pay', 'settle', 'approveRounding', 'rejectRounding', 'handover', 'open', 'transferRoom', 'mergeRooms'].includes(action)) throw new AuthorizationDenied('trusted-action-not-enabled');
   if (!key) throw new BusinessRejection('缺少操作编号');
   if (original.processed.includes(key)) return original;
   const s = structuredClone(original);
@@ -295,6 +296,7 @@ export function transact(original, action, data = {}, key, execution = { mode: '
     // Only migrated commands; never evaluate demo identity or clock.
     const execution = { mode: 'trusted', context };
     if (FINANCIAL_ACTIONS.includes(action)) executeFinancialCommand(s, action, data, execution);
+    else if (['transferRoom','mergeRooms'].includes(action)) moveRoomOrder(s, action, data, execution);
     else if (CATALOG_COMMAND_ACTIONS.includes(action)) executeCatalogCommand(s, action, data, execution);
     else if (action === 'deposit') submitDeposit(s, data, undefined, undefined, execution);
     else if (action === 'withdraw') withdrawDeposit(s, data, undefined, undefined, execution);
@@ -400,6 +402,8 @@ export function transact(original, action, data = {}, key, execution = { mode: '
   } else if (action === 'approveRoomIssue' || action === 'rejectRoomIssue') {
     // 命令体已迁至 rooms.js：decideRoomIssue（Phase 5），逐字节保留；authorizeReviewer 经参数注入保持原闭包语义。
     decideRoomIssue(s, action, data, person, time, authorizeReviewer);
+  } else if (['transferRoom','mergeRooms'].includes(action)) {
+    moveRoomOrder(s, action, data);
   } else if (action === 'open') {
     // 命令体已迁至 rooms.js：openRoom（Phase 5），逐字节保留。
     openRoom(s, room, data, person, operator, time);

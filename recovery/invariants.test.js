@@ -73,3 +73,13 @@ test('existing payment amount, identity and settled balance blockers remain acti
 test('invalid adjustment is blocked on an unsettled order too',()=>{
  blocked(check(order([payment(1),payment(2)],[adjustment(10,3,10000)],'\u8425\u4e1a\u4e2d')));
 });
+test('合并归档保留唯一付款及完整目标关联；缺失目标或重复付款禁止恢复',()=>{
+ const day=orderBusinessDaySnapshot(occurredAt,{timeZone:'Asia/Shanghai'}),p=payment(1);
+ const source={id:'source',kind:'room',room:'V01',status:'已合并',mergedIntoOrderId:'target',...day,base:0,gift:0,packageBaseCents:0,packageGiftValueCents:0,mergeArchive:{version:1,fromRoom:'V01',toRoom:'V02',occurredAt,actualActorPrincipalId:id(99),paymentIds:[p.paymentId],adjustmentIds:[],totalCents:10000}};
+ for(const key of ['drinks','resolvedComponents','extras','sales','otherCharges','bonusGifts','giftRequests','payments','exchanges','financialAdjustments','mergedPackages'])source[key]=[];
+ const target={...order([p]),id:'target',kind:'room',room:'V02',...day,mergedPackages:[{chargeId:'merged-open:source',room:'V01',baseCents:10000,giftCents:0,openingPaymentIds:[p.paymentId]}]};
+ assert.equal(check(source,target).ready,true);assert.equal(check(source,target).counts.payments,1);
+ blocked(check({...source,mergedIntoOrderId:'missing'},target),'RECOVERY_MERGE_REFERENCE');
+ blocked(check({...source,payments:[p]},target),'RECOVERY_PAYMENT_IDENTITY');
+ blocked(check(target),'RECOVERY_MERGE_REFERENCE');
+});

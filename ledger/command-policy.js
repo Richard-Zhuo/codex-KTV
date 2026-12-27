@@ -16,7 +16,7 @@ const groups = {
   'catalog.manage': ['createCatalogProduct', 'updateCatalogProduct', 'updateCatalogPackage'],
   'room.issue': ['markRoomIssue', 'clearRoomIssue'],
   'room.issue.approve': ['approveRoomIssue', 'rejectRoomIssue'],
-  'room.open': ['open'],
+  'room.open': ['open', 'transferRoom', 'mergeRooms'],
   'room.reserve': ['reserve', 'cancelReservation'],
   'room.clean': ['clean'],
   'order.sale': ['sale', 'otherCharge'],
@@ -130,6 +130,7 @@ export function authorizeCommand({ principal, action, payload = {} }) {
     allOf.push('room.open.offhours');
   }
   if (action === 'retailSale' && payload.credit !== undefined) allOf.push('credit.apply');
+  if (action === 'mergeRooms') allOf.push('payment.settle');
   const oneOf = stockActions.has(action) ? ['inventory.opening', 'inventory.adjust'] : [];
   const allowed = allOf.every(grant => principal.permissionIds.includes(grant)) &&
     (!oneOf.length || oneOf.some(grant => principal.permissionIds.includes(grant)));

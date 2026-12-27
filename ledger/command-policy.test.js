@@ -241,3 +241,15 @@ test('零售挂账额外要求 credit.apply，普通全额零售原权限保持�
  }
  assert.equal(authorizeCommand({principal:principal('actor',[...base,'credit.apply']),action:'retailSale',payload:{...payment,credit:{name:'test'}}}).allowed,true);
 });
+
+test('转房仅需 room.open；合并同时要求 room.open 与 payment.settle，伪造归属不授予权限',()=>{
+ const payload={order:'source',targetRoom:'V02',permissions:['room.open','payment.settle']};
+ for(const [action,required] of [['transferRoom',['room.open']],['mergeRooms',['room.open','payment.settle']]]){
+  for(const grants of [[],['payment.settle'],['backend.view'],['staff.record']]){
+   const result=authorizeCommand({principal:principal('actor',grants),action,payload});assert.equal(result.allowed,false);assert.deepEqual(result.requiredPermissions.allOf,required);
+  }
+  assert.equal(authorizeCommand({principal:principal('actor',required),action,payload}).allowed,true);
+  assert.equal(authorizeCommand({principal:principal('actor',required),action,payload:{...payload,creditedEmployeeId:'another'}}).allowed,false);
+ }
+ assert.equal(authorizeCommand({principal:principal('actor',['room.open']),action:'mergeRooms',payload}).allowed,false);
+});

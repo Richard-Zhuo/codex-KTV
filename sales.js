@@ -53,7 +53,8 @@ function closeSettledOrder(order, time) {
 export const collected = state => state.orders.reduce((sum, o) => sum + (o.payments || []).reduce((n,p) => n+p.amount, 0), 0);
 export function collectableCharges(order, catalog = DEFAULT_CATALOG) {
   const paidFor = chargeId => orderPaymentCredit(order, chargeId);
-  const opening = { id: 'open', kind: 'open', label: '开房费用（含套餐赠饮）', amount: (order.packageBaseCents ?? order.base ?? 0) + (order.packageGiftValueCents ?? order.gift ?? 0) };
+  const merged = (order.mergedPackages || []).map(p=>({id:p.chargeId,kind:'open',label:`合并自 ${p.room} · 房费/套餐`,time:p.time,amount:p.baseCents+p.giftCents}));
+  const opening = { id: 'open', kind: 'open', label: '开房费用（含套餐赠饮）', amount: (order.packageBaseCents ?? order.base ?? 0) + (order.packageGiftValueCents ?? order.gift ?? 0) - merged.reduce((n,p)=>n+p.amount,0) };
   const groups = new Map();
   for (const line of (order.sales || [])) {
     const batch = line.batch ?? line.id;
@@ -80,11 +81,14 @@ export function collectableCharges(order, catalog = DEFAULT_CATALOG) {
     else groups.set(id, { id, batch, kind: 'other', labels: [label], amount });
   }
   const additions = [...groups.values()].sort((a, b) => Number(a.batch) - Number(b.batch)).map(group => ({ id: group.id, kind: group.kind, label: `${group.kind === 'sale' ? '上一笔增购' : '上一笔其他消费'} · ${group.labels.join('、')}`, amount: group.amount }));
-  return [opening, ...additions].map(charge => ({ ...charge, remaining: charge.amount - paidFor(charge.id) })).filter(charge => charge.remaining > 0);
+  return [opening, ...merged, ...additions].map(charge => ({ ...charge, remaining: charge.amount - paidFor(charge.id) })).filter(charge => charge.remaining > 0);
 }
 export function nextCollectCharge(order, catalog = DEFAULT_CATALOG) {
   const charges = collectableCharges(order, catalog), additions = charges.filter(charge => charge.kind !== 'open');
-  return additions.at(-1) || charges.find(charge => charge.kind === 'open') || null;
+  const next=additions.at(-1) || charges.find(charge => charge.kind === 'open') || null;
+  // A historic settlement payment may not correspond to a single charge.
+  // Do not let a merged bill collect more than its overall outstanding amount.
+  return order.mergedPackages?.length&&next&&next.remaining>outstanding(order)?null:next;
 }
 function phone(value) { if (!/^1\d{10}$/.test(value || '')) throw new BusinessRejection('请填写11位手机号'); }
 function delegatedEmployee(state, data) {

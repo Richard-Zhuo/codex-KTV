@@ -12,7 +12,7 @@ export const HTTP_COMMAND_ACTIONS = Object.freeze([
   'credit', 'approve', 'reject', 'repay', 'approveRepayment', 'rejectRepayment',
   'incident', 'resolveIncident', 'approveIncidentResolution', 'rejectIncidentResolution',
   'procurement', 'collect', 'pay', 'settle', 'approveRounding', 'rejectRounding',
-  'handover', 'open',
+  'handover', 'open', 'transferRoom', 'mergeRooms',
   'reversePayment', 'refundPayment', 'cashOut', 'cancelOrder',
   'approveFinancialAdjustment', 'rejectFinancialAdjustment'
 ]);

@@ -9,6 +9,16 @@ import { revalidateSessionInTransaction } from '../auth/session-revalidation.js'
 import { createTransactionBoundEmployeeResolver } from '../employees/employee-resolver.js';
 import { createTransactionBoundVoucherBinding } from '../vouchers/binding.js';
 import { orderBusinessDaySnapshot } from '../shared/business-day.js';
+import { nextCollectCharge, outstanding, collectableCharges } from '../sales.js';
+import { netReceipts } from '../financial-adjustments.js';
+import { readTrustedDrawer } from '../handover.js';
+import { cancellationStockOptions } from '../inventory.js';
+import { reportViewModel } from '../reporting.js';
+import { projectReportDetails } from '../http/report-details.js';
+import { buildReportSheets, createReportXlsx } from '../ui/report-export.js';
+import { isHttpCommand } from '../http/registry.js';
+import { projectEmployeeWorkspace } from '../http/staff-query.js';
+import { mergeDestination } from '../rooms.js';
 const employeeId='10000000-0000-4000-8000-000000000001',rid='20000000-0000-4000-8000-000000000001';
 const dbNow='2026-10-05T12:00:00.123456Z';
 const cmd=(key='open',revision=0,payload={})=>({operationKey:key,expectedRevision:revision,action:'open',
@@ -163,4 +173,137 @@ test('06:08 offhours opening needs explicit grants and a legal selection; quote 
   const f=fixture({clock,permissions:grants});await assert.rejects(f.app.execute(cmd('forged',0,{offhoursSession:'night',permissions,role:'老板'}),f.credential),e=>e.reason==='missing-permission');await unchanged(f);
  }
  const f=fixture({permissions});assert.equal((await f.app.execute(cmd('normal-override',0,{offhoursSession:'afternoon'}),f.credential)).status,'business-rejected');await unchanged(f,1);
+});
+
+const moveGrants=['room.open','staff.record','payment.settle','payment.collect','order.sale','order.cancel','handover','payment.reverse','payment.refund','financial.direct'];
+async function twoRooms({pay=true}={}) {
+ const f=fixture({permissions:moveGrants,setup:s=>{s.orders=[];s.inventory.water.count=100;}});
+ const exec=async(action,payload,key)=>{
+   const revision=(await f.memory.read()).revision;
+   const result=await f.app.execute({action,payload,operationKey:key??action+':'+revision,expectedRevision:revision},f.credential);
+   assert.equal(result.status,'committed',JSON.stringify(result));return result;
+ };
+ const read=async()=> (await f.memory.read()).state;
+ await exec('open',{room:'V01',beer:'bw',creditedEmployeeId:employeeId});
+ await exec('open',{room:'V02',beer:'bw',creditedEmployeeId:employeeId});
+ const [source,target]=(await read()).orders;
+ if(pay){
+   const charge=nextCollectCharge(source);await exec('collect',{order:source.id,charge:charge.id,payments:[{method:'现金',amount:charge.remaining}]});
+   await exec('handover',{actualCash:20000});
+   await exec('sale',{order:source.id,creditedEmployeeId:employeeId,items:[{product:'bw',spec:'half',count:1}]});
+   await exec('sale',{order:target.id,creditedEmployeeId:employeeId,items:[{product:'water',spec:'single',count:2}]});
+   const next=nextCollectCharge((await read()).orders[1]);await exec('collect',{order:target.id,charge:next.id,payments:[{method:'现金',amount:next.remaining}]});
+ }
+ return {f,exec,read,source:source.id,target:target.id};
+}
+test('正式转房：仅改房态和房号，原价、历史实收、库存及营业日不变；拒绝伪造、越权、重放和旧版本',async()=>{
+ const {f,read,source}=await twoRooms(), before=await read(),revision=(await f.memory.read()).revision;
+ const request={action:'transferRoom',payload:{order:source,targetRoom:'V03'},expectedRevision:revision,operationKey:'transfer'};
+ for(const [key,payload] of [['occupied',{order:source,targetRoom:'V02'}],['self',{order:source,targetRoom:'V01'}],['forged',{...request.payload,amount:1}]]){
+  assert.equal((await f.app.execute({...request,operationKey:key,payload},f.credential)).status,'business-rejected');assert.deepEqual(await read(),before);
+ }
+ f.auth.permissions=['payment.settle'];await assert.rejects(f.app.execute(request,f.credential));assert.deepEqual(await read(),before);
+ f.auth.permissions=['room.open'];const receipt=await f.app.execute(request,f.credential);assert.equal(receipt.status,'committed');
+ const after=await read(),o=after.orders[0];assert.equal(o.room,'V03');assert.deepEqual({...o,room:'V01',roomTransfers:undefined},{...before.orders[0],roomTransfers:undefined});
+ assert.deepEqual(o.roomTransfers[0],{fromRoom:'V01',toRoom:'V03',occurredAt:dbNow,actualActorPrincipalId:f.auth.principalId});
+ assert.equal(after.rooms[0].status,'待清洁');assert.equal(after.rooms[0].order,null);assert.equal(after.rooms[2].status,'营业中');assert.equal(after.rooms[2].order,source);
+ assert.deepEqual(after.inventory,before.inventory);assert.deepEqual(after.ledger,before.ledger);
+ assert.deepEqual(await f.app.execute(request,f.credential),receipt);assert.deepEqual(await read(),after);
+ assert.equal((await f.app.execute({...request,operationKey:'stale'},f.credential)).status,'revision-conflict');assert.deepEqual(await read(),after);
+});
+const mergeQuery={fromBusinessDate:'2026-10-05',toBusinessDate:'2026-10-06',paymentInterval:{from:'2026-10-04T22:00:00Z',to:'2026-10-05T22:00:00Z'}};
+function mergeReport(state){const model=reportViewModel(state,'day',mergeQuery);return {model,report:{complete:model.revenueComplete&&model.financialFlows.complete&&model.currentBalances.complete,query:mergeQuery,...projectReportDetails(state,model,mergeQuery)}};}
+test('正式合并：逐笔付款、交班现金、库存、正式报表与三工作表实收守恒',async()=>{
+ const {f,exec,read,source,target}=await twoRooms();
+ const before=await read(),b=mergeReport(before),cash=readTrustedDrawer(before).expectedCash;
+ const paymentFacts=s=>s.orders.flatMap(o=>o.payments).map(({paymentId,occurredAt,method,amount,recordedByPrincipalId})=>({paymentId,occurredAt,method,amount,recordedByPrincipalId})).sort((a,b)=>a.paymentId.localeCompare(b.paymentId));
+ const revision=(await f.memory.read()).revision,request={action:'mergeRooms',payload:{order:source,targetRoom:'V02'},operationKey:'merge',expectedRevision:revision};
+ for(const grants of [['room.open'],['payment.settle']]){f.auth.permissions=grants;await assert.rejects(f.app.execute(request,f.credential));assert.deepEqual(await read(),before);}
+ f.auth.permissions=moveGrants;const receipt=await f.app.execute(request,f.credential);assert.equal(receipt.status,'committed',JSON.stringify(receipt));
+ const after=await read(),[archive,merged]=after.orders,a=mergeReport(after);
+ assert.equal(archive.status,'已合并');assert.equal(archive.mergedIntoOrderId,target);assert.equal(total(archive),0);assert.deepEqual(archive.payments,[]);
+ assert.equal(after.rooms[0].status,'待清洁');assert.equal(after.rooms[0].order,null);assert.equal(after.rooms[1].order,target);assert.equal(after.rooms[1].status,'营业中');
+ assert.equal(total(merged),before.orders.reduce((n,o)=>n+total(o),0));assert.equal(netReceipts(merged),before.orders.reduce((n,o)=>n+netReceipts(o),0));assert.equal(outstanding(merged),before.orders.reduce((n,o)=>n+outstanding(o),0));
+ assert.deepEqual(merged.sales,[...before.orders[1].sales,...before.orders[0].sales]);assert.deepEqual(paymentFacts(after),paymentFacts(before));
+ assert.deepEqual(merged.payments,[...before.orders[1].payments,...before.orders[0].payments]);
+ assert.equal(collectableCharges(merged).reduce((n,c)=>n+c.remaining,0),outstanding(merged));
+ assert.equal(collectableCharges(merged).some(c=>c.id==='merged-open:'+source),false,'已收的源套餐不能再次收款');
+ assert.equal(new Set(paymentFacts(after).map(p=>p.paymentId)).size,paymentFacts(after).length);assert.deepEqual(after.inventory,before.inventory);assert.deepEqual(after.ledger,before.ledger);
+ assert.equal(readTrustedDrawer(after).expectedCash,cash);assert.equal(a.model.totals.total,b.model.totals.total);assert.equal(a.model.financialFlows.netReceiptsChangeCents,b.model.financialFlows.netReceiptsChangeCents);assert.equal(a.model.currentBalances.netReceiptsCents,b.model.currentBalances.netReceiptsCents);assert.equal(a.report.complete,true);
+ const [detail,daily,month]=buildReportSheets(a.report),[oldDetail,oldDaily,oldMonth]=buildReportSheets(b.report);
+ assert.equal(detail.rows.length,2);assert.equal(detail.rows[1][1],'V02');assert.match(detail.rows[1].at(-1),/合并自 V01/);
+ assert.equal(detail.rows[1].at(-2),oldDetail.rows.slice(1).reduce((n,r)=>n+r.at(-2),0));assert.equal(daily.rows[1][6],oldDaily.rows[1][6]);assert.equal(month.rows[1][7],oldMonth.rows[1][7]);
+ assert.equal(daily.rows[1][1],oldDaily.rows[1][1]);assert.equal(month.rows[1][1],oldMonth.rows[1][1]);
+ assert.equal(createReportXlsx(a.report)[0],0x50);assert.deepEqual(await f.app.execute(request,f.credential),receipt);assert.deepEqual(await read(),after);
+ await exec('handover',{actualCash:cash});assert.equal((await read()).handovers.at(-1).expectedCash,cash);
+ const charge=nextCollectCharge((await read()).orders[1]);await exec('collect',{order:target,charge:charge.id,payments:[{method:'微信',amount:charge.remaining}]});
+ assert.equal((await read()).orders[1].payments.length,paymentFacts(before).length+1);
+});
+test('合并双侧待审拦截、归档不能二次撤单、合并原库存流水仅允许实际数量恢复',async()=>{
+ const {f,exec,read,source,target}=await twoRooms({pay:false}),seed=await read();
+ for(const side of [0,1])for(const prepare of [
+  (s,o)=>{o.giftRequests=[{status:'待确认'}];},(s,o)=>{o.roundingReview={status:'待审核'};},(s,o)=>{o.credit={amount:100};},
+  (s,o)=>{o.status='已挂账';},(s,o)=>{s.financialRequests=[{orderId:o.id,status:'待审核'}];},(s,o)=>{s.financialRequests=[{orderId:o.id,status:'已批准'}];}
+ ]){
+  const state=structuredClone(seed);prepare(state,state.orders[side]);const original=structuredClone(state);
+  assert.throws(()=>transact(state,'mergeRooms',{order:source,targetRoom:'V02'},'blocked',{mode:'trusted',context:f.context()}));assert.deepEqual(state,original);
+ }
+ await exec('mergeRooms',{order:source,targetRoom:'V02'});const merged=await read();
+ const options=cancellationStockOptions(merged,merged.orders[1]);assert.equal(options.items.find(i=>i.productId==='bw').quantity,24);
+ for(const payload of [{order:source,reason:'重复',restoreMode:'all'},{order:target,reason:'超额',restoreMode:'partial',restoreItems:[{productId:'bw',quantity:25}]}]){
+  const rev=(await f.memory.read()).revision;assert.equal((await f.app.execute({action:'cancelOrder',payload,operationKey:'deny-'+payload.order,expectedRevision:rev},f.credential)).status,'business-rejected');assert.deepEqual(await read(),merged);
+ }
+ await exec('cancelOrder',{order:target,reason:'合并后整单撤销',restoreMode:'all'});const canceled=await read();assert.equal(canceled.inventory.bw.count,100);assert.equal(canceled.orders[1].status,'已撤单');
+ assert.equal(mergeReport(canceled).model.totals.total,0);
+});
+test('合并保留已执行退款及冲正、历史交班签名和后续多次合并的真实身份；正式员工快照给出准确待收',async()=>{
+ const {f,exec,read,source,target}=await twoRooms();
+ let s=await read();const p=s.orders[0].payments[0],q=s.orders[1].payments[0];
+ f.auth.permissions=moveGrants.filter(g=>g!=='financial.direct');
+ await exec('refundPayment',{order:source,originalPaymentId:p.paymentId,amount:500,reason:'确认部分退款',refundChannel:'现金',refundFundingSource:'CURRENT_DRAWER'});
+ s=await read();const requestId=s.financialRequests[0].requestId,revision=(await f.memory.read()).revision;
+ assert.equal((await f.app.execute({action:'mergeRooms',payload:{order:source,targetRoom:'V02'},operationKey:'pending-financial-merge',expectedRevision:revision},f.credential)).status,'business-rejected');assert.deepEqual(await read(),s);
+ assert.match(projectEmployeeWorkspace(s,f.context()).orders.find(o=>o.id===source).mergeBlocker,/先处理完待审核/);
+ const applicant=f.auth.principalId;f.auth.principalId='synthetic-other-reviewer';f.auth.permissions=['financial.approve'];
+ await exec('approveFinancialAdjustment',{requestId,decisionNote:'已核对'});
+ f.auth.principalId=applicant;f.auth.permissions=moveGrants;
+ await exec('refundPayment',{order:source,requestId});
+ await exec('reversePayment',{order:target,originalPaymentId:q.paymentId,amount:q.amount,reason:'纠正误录'});
+ s=await read();await exec('handover',{actualCash:readTrustedDrawer(s).expectedCash});
+ await exec('open',{room:'V03',beer:'bw',creditedEmployeeId:employeeId});
+ const before=await read(),cash=readTrustedDrawer(before).expectedCash,report=mergeReport(before).model;
+ await exec('mergeRooms',{order:source,targetRoom:'V02'});await exec('mergeRooms',{order:target,targetRoom:'V03'});
+ const after=await read(),final=after.orders[2];assert.equal(mergeDestination(after,after.orders[0]).id,final.id);
+ assert.deepEqual(final.payments.flatMap(p=>[p.paymentId]).sort(),[p.paymentId,q.paymentId].sort());
+ assert.deepEqual(final.financialAdjustments,[...before.orders[1].financialAdjustments,...before.orders[0].financialAdjustments]);
+ assert.deepEqual(after.financialRequests,[{...before.financialRequests[0],orderId:final.id,originalOrderId:source}]);
+ assert.equal(readTrustedDrawer(after).expectedCash,cash);assert.equal(mergeReport(after).model.financialFlows.netReceiptsChangeCents,report.financialFlows.netReceiptsChangeCents);
+ const workspace=projectEmployeeWorkspace(after,f.context()),projected=workspace.orders.find(o=>o.id===final.id);
+ assert.equal(projected.unpaidCents,outstanding(final));assert.equal(projected.netReceiptsCents,netReceipts(final));assert.deepEqual(projected.collectibleCharges,collectableCharges(final));assert.equal(projected.nextCollectChargeId,nextCollectCharge(final).id);
+ assert.equal(cancellationStockOptions(after,final).items.find(i=>i.productId==='bw').quantity,42);
+ const broken=structuredClone(after);broken.orders[0].mergedIntoOrderId='missing';assert.equal(mergeReport(broken).model.revenueComplete,false);assert.throws(()=>cancellationStockOptions(broken,broken.orders[2]));
+});
+test('不同正式营业日和设备绑定房间合并失败且保持原状态',async()=>{
+ const {f,read,source}=await twoRooms({pay:false}),seed=await read();
+ for(const prepare of [s=>{s.orders[1].businessDate='2026-10-04';},s=>{s.orders[0].deviceControl={mode:'required',status:'ACTIVE'};},s=>{s.orders[1].voucher={provider:'美团'};}]){
+   const state=structuredClone(seed);prepare(state);const original=structuredClone(state);
+   assert.throws(()=>transact(state,'mergeRooms',{order:source,targetRoom:'V02'},'blocked',{mode:'trusted',context:f.context()}));assert.deepEqual(state,original);
+ }
+});
+test('合并后历史未分配付款不能造成重复收款，仍可按精确总尾款结清',async()=>{
+ const {f,exec,read,source,target}=await twoRooms({pay:false});await exec('mergeRooms',{order:source,targetRoom:'V02'});
+ const state=await read(),o=state.orders[1],amount=total(o)-1;
+ o.payments.push({paymentId:'70000000-0000-4000-8000-000000000001',chargeId:'settlement',occurredAt:dbNow,recordedByPrincipalId:f.auth.principalId,method:'微信',amount});
+ assert.equal(outstanding(o),1);assert.equal(nextCollectCharge(o),null);
+ const original=structuredClone(state);assert.throws(()=>transact(state,'collect',{order:target,charge:'open',payments:[{method:'现金',amount:total(o)}]},'over',{mode:'trusted',context:f.context()}));assert.deepEqual(state,original);
+ const next=transact(state,'pay',{order:target,payments:[{method:'现金',amount:1}]},'tail',{mode:'trusted',context:f.context()});assert.equal(outstanding(next.orders[1]),0);assert.equal(next.orders[1].status,'已结账');
+});
+test('前端转房和合并权限、目标筛选及正式 HTTP 注册',async()=>{
+ const prev=globalThis.window;globalThis.window??={addEventListener(){}};
+ const {roomMoveActions,roomMoveTargets}=await import('../ui/dialogs/orders.js');if(prev===undefined)delete globalThis.window;
+ const {read}=await twoRooms({pay:false}),s=await read(),o=s.orders[0];
+ assert.equal(roomMoveActions(o,()=>false),'');assert.match(roomMoveActions(o,p=>p==='room.open'),/转房/);assert.doesNotMatch(roomMoveActions(o,p=>p==='room.open'),/合并/);
+ assert.match(roomMoveActions(o,()=>true),/room-move-actions.*转房.*合并/);assert.ok(isHttpCommand('transferRoom'));assert.ok(isHttpCommand('mergeRooms'));
+ assert.ok(roomMoveTargets(s,o,false).some(r=>r.id==='V03'));assert.ok(!roomMoveTargets(s,o,false).some(r=>r.id==='V02'));assert.deepEqual(roomMoveTargets(s,o,true).map(r=>r.id),['V02']);
+ s.orders[1].mergeBlocker='待审';o.mergeBlocker='';assert.deepEqual(roomMoveTargets(s,o,true,true),[]);
 });
