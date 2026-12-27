@@ -23,7 +23,7 @@ const employeeId='10000000-0000-4000-8000-000000000001',rid='20000000-0000-4000-
 const dbNow='2026-10-05T12:00:00.123456Z';
 const cmd=(key='open',revision=0,payload={})=>({operationKey:key,expectedRevision:revision,action:'open',
  payload:{room:'V01',beer:'bw',creditedEmployeeId:employeeId,...payload}});
-function fixture({permissions=['room.open','staff.record'],setup=()=>{},mapping=true,binding=true,timeZone='Asia/Shanghai',clock=dbNow}={}){
+function fixture({permissions=['room.open','staff.record'],setup=()=>{},mapping=true,binding=true,timeZone='Asia/Shanghai',clock=dbNow,deviceRecord=null}={}){
  const state=initialState();state.user='invalid-demo';state.clock='not-time';state.permissions={administrator:['管理员']};state.capabilities={administrator:['*']};
  state.inventory.bw.count=100;state.inventory.xl_green.count=null;state.inventory.lm_can.count=0;
  state.orders=[{id:'old-retail',kind:'retail',room:null,sales:[{productNameSnapshot:'old name',pricePerSaleUnitCents:null}],payments:[]}];setup(state);
@@ -41,7 +41,7 @@ function fixture({permissions=['room.open','staff.record'],setup=()=>{},mapping=
  readDbNow:async()=>{events.push('dbNow');return clock;}
  };
  let executionContext,executions=0,fault=null;
- const store={ledgerId:memory.ledgerId,runAtomic:async work=>{
+ const store={ledgerId:memory.ledgerId,...(deviceRecord?{deviceControlMode:'required'}:{}),runAtomic:async work=>{
   const copied=structuredClone(rows);
   const response=await memory.runAtomic(async tx=>{
    events.push('head');const lookup=tx.findOperationResult;tx.findOperationResult=async key=>{events.push('operation');return lookup(key);};
@@ -51,6 +51,7 @@ function fixture({permissions=['room.open','staff.record'],setup=()=>{},mapping=
     packageMappings:mapping?[{productId:'synthetic-product',packageIds:['room.small.night']}]:[],
     port:{lockRedemption:async id=>{events.push('voucher-lock');return copied.get(id)??null;},
       writeRedemption:async next=>{events.push('voucher-link');copied.set(next.id,next);}}});
+   if(deviceRecord)tx.roomControl={enroll:async o=>({id:'workflow-'+o.id}),findByOrder:async()=>deviceRecord};
    return work(tx);
   });rows.clear();for(const [id,row]of copied)rows.set(id,row);return response;
  }};
@@ -306,4 +307,25 @@ test('前端转房和合并权限、目标筛选及正式 HTTP 注册',async()=>
  assert.match(roomMoveActions(o,()=>true),/room-move-actions.*转房.*合并/);assert.ok(isHttpCommand('transferRoom'));assert.ok(isHttpCommand('mergeRooms'));
  assert.ok(roomMoveTargets(s,o,false).some(r=>r.id==='V03'));assert.ok(!roomMoveTargets(s,o,false).some(r=>r.id==='V02'));assert.deepEqual(roomMoveTargets(s,o,true).map(r=>r.id),['V02']);
  s.orders[1].mergeBlocker='待审';o.mergeBlocker='';assert.deepEqual(roomMoveTargets(s,o,true,true),[]);
+});
+
+test('唱机未就绪不锁业务；实际未落停写入禁止转房和合并，安全后可转房',async()=>{
+ const deviceRecord={status:'DEVICE_OFFLINE_WAIT',roomReadiness:'WAITING_DEVICE',step:'STATUS',uncertain:false,inFlight:null};
+ const f=fixture({permissions:moveGrants,setup:s=>{s.orders=[];},deviceRecord});
+ let sequence=0;const run=async(action,payload)=>{const revision=(await f.memory.read()).revision;return f.app.execute({action,payload,expectedRevision:revision,operationKey:action+':'+revision+':'+(++sequence)},f.credential);};
+ assert.equal((await run('open',{room:'V01',beer:'bw',creditedEmployeeId:employeeId})).status,'committed');
+ const id=(await f.memory.read()).state.orders[0].id;
+ assert.equal((await run('sale',{order:id,creditedEmployeeId:employeeId,items:[{product:'bw',spec:'half',count:1}]})).status,'committed');
+ deviceRecord.status='DEVICE_UNKNOWN';deviceRecord.uncertain=true;deviceRecord.step='OPEN';
+ const charge=nextCollectCharge((await f.memory.read()).state.orders[0]);
+ assert.equal((await run('collect',{order:id,charge:charge.id,payments:[{method:'现金',amount:charge.remaining}]})).status,'committed');
+ assert.equal((await run('transferRoom',{order:id,targetRoom:'V03'})).status,'business-rejected');
+ deviceRecord.status='ACTIVE';deviceRecord.uncertain=false;deviceRecord.step='VERIFY';
+ assert.equal((await run('transferRoom',{order:id,targetRoom:'V03'})).status,'committed');
+ assert.equal((await run('open',{room:'V02',beer:'bw',creditedEmployeeId:employeeId})).status,'committed');
+ deviceRecord.inFlight={attemptId:'synthetic',until:'2026-10-05T12:01:00Z'};assert.equal((await run('mergeRooms',{order:id,targetRoom:'V02'})).status,'business-rejected');deviceRecord.inFlight=null;
+ assert.equal((await run('mergeRooms',{order:id,targetRoom:'V02'})).status,'committed');
+ deviceRecord.status='DEVICE_FAILED';
+ const target=(await f.memory.read()).state.orders.find(o=>o.room==='V02');
+ assert.equal((await run('pay',{order:target.id,payments:[{method:'现金',amount:outstanding(target)}]})).status,'committed');
 });

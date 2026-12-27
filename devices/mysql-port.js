@@ -1,10 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { encodeLedgerSnapshot, decodeLedgerSnapshot } from '../ledger/mysql-snapshot.js';
+import { encodeLedgerSnapshot, decodeLedgerSnapshot, decodeLedgerJson } from '../ledger/mysql-snapshot.js';
 import { BusinessRejection } from '../shared/business-error.js';
 import { createRoomDeviceMappings } from './mapping.js';
 
+// Acknowledged mutations remain unsafe until desired state is observed.
+export function deviceMutationUnsettled(r){
+  if(!r)return true;
+  return Boolean(r.inFlight||r.uncertain||r.step==='CLOSE'&&r.closeAcknowledged||r.step==='OPEN'&&r.openAcknowledged);
+}
 // Inert connection-bound port: caller owns the head lock, transaction and commit.
-export function bindRoomControl(connection, database, ledgerId) {
+export function bindRoomControl(connection, database, ledgerId, {requireConfirmedMapping=false}={}) {
   const q = String.fromCharCode(96), table = n => q + database + q + '.' + q + n + q;
   const workflows = table('room_control_workflows');
   const decode = row => {
@@ -26,8 +31,17 @@ export function bindRoomControl(connection, database, ledgerId) {
     async readMapping(id) {
       const [[row]] = await connection.execute('SELECT internal_room_id,provider,external_device_id,enabled FROM ' + table('room_device_mappings') + ' WHERE ledger_id=? AND internal_room_id=? FOR UPDATE', [ledgerId,id]);
       if (!row) return null;
+      if(requireConfirmedMapping){
+        if(row.provider!=='ktvsky'||Number(row.enabled)!==1)return null;
+        const [events]=await connection.execute('SELECT facts FROM '+table('production_bootstrap_events')+" WHERE ledger_id=? AND environment='production'",[ledgerId]);
+        if(!events.some(e=>(decodeLedgerJson(e.facts).mappings??[]).some(m=>m.source==='human-confirmed'&&m.enabled===true&&m.internalRoomId===id&&m.provider===row.provider&&m.externalDeviceId===row.external_device_id)))return null;
+      }
       return createRoomDeviceMappings([{internalRoomId:row.internal_room_id,provider:row.provider,
         externalDeviceId:row.external_device_id,enabled:Number(row.enabled)===1}]).get(id);
+    },
+    async hasOtherUnsettledMutation(record) {
+      const [rows]=await connection.execute('SELECT state_json,state_checksum FROM '+workflows+" WHERE ledger_id=? AND workflow_id<>? AND JSON_UNQUOTE(JSON_EXTRACT(state_json,'$.externalDeviceId'))=? AND JSON_UNQUOTE(JSON_EXTRACT(state_json,'$.provider'))=? FOR UPDATE",[ledgerId,record.id,record.externalDeviceId,record.provider]);
+      return rows.some(row=>deviceMutationUnsettled(decodeLedgerSnapshot(row.state_json,row.state_checksum)));
     },
     async write(r, version) {
       if (r.ledgerId!==ledgerId || !Number.isSafeInteger(r.version) || (version!==undefined && r.version!==version+1)) throw Error('Invalid device version');
@@ -56,7 +70,7 @@ export function bindRoomControl(connection, database, ledgerId) {
 export async function readDeviceHead(connection, database, head) {
   const state=structuredClone(head.state);
   for(const order of state.orders) {
-    if(order.deviceControl?.mode!=='required') continue;
+    if(order.deviceControl?.mode!=='required'||!state.rooms.some(room=>room.order===order.id)) continue;
     const q=String.fromCharCode(96);
     const [[row]]=await connection.execute('SELECT * FROM '+q+database+q+'.'+q+'room_control_workflows'+q+' WHERE ledger_id=? AND workflow_id=?', [head.ledgerId,order.deviceWorkflowId]);
     if(!row) throw Error('Missing required workflow');
@@ -64,10 +78,12 @@ export async function readDeviceHead(connection, database, head) {
     if(r.ledgerId!==head.ledgerId || r.orderId!==order.id || r.id!==order.deviceWorkflowId) throw Error('Workflow binding mismatch');
     order.businessState=r.roomReadiness;
     order.deviceControl={mode:'required',status:r.status,version:r.version,
-      mutationUnknown:r.uncertain===true,verificationPending:r.status==='DEVICE_VERIFYING'};
+      mutationUnknown:r.uncertain===true,verificationPending:r.status==='DEVICE_VERIFYING',movementBlocked:deviceMutationUnsettled(r)};
+    if(order.room!==r.internalRoomId)order.deviceControl={...order.deviceControl,status:'TRANSFERRED'};
     const room=state.rooms.find(v=>v.order===order.id);
     if(room) {room.businessState=r.roomReadiness;room.deviceControl=order.deviceControl;room.deviceWorkflowId=r.id;
-      if(r.roomReadiness!=='ACTIVE') room.status={OPENING:'正在开房',WAITING_DEVICE:'等待设备上线',FAILED:'设备异常'}[r.roomReadiness];}
+      // Business status remains authoritative; device readiness is independent.
+    }
   }
   return {...head,state};
 }

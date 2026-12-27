@@ -12,6 +12,7 @@ import { createHash,X509Certificate,createPrivateKey } from 'node:crypto';
 import { readExternalSecret } from './secret-file.js';
 import { externalDirectory } from '../backup/format.js';
 import { validateProductionConfig } from './config.js';
+import { validKtvSkyCredentials } from '../devices/ktvsky-gateway.js';
 import { isProductionEnvironment } from '../shared/deployment-environment.js';
 const exec=promisify(execFile);
 export const runtimeFailure=code=>Object.assign(Error(code),{code});
@@ -37,14 +38,14 @@ export function validateRuntimeConfig(c,env=process.env,nodeVersion=process.vers
  isProductionEnvironment(env);
  if(env.KTV_DEPLOYMENT_ENV!=='production'||env.NODE_ENV!=='production'||env.KTV_HTTP_ENV!=='production'||env.NODE_OPTIONS||env.NODE_TLS_REJECT_UNAUTHORIZED!==undefined)fail();
  if(!/^24\.\d+\.\d+$/.test(nodeVersion))throw runtimeFailure('RUNTIME_NODE_UNSUPPORTED');
- fields(c,['configVersion','applicationCommit','publicOrigin','listenHost','port','storeId','ledgerId','timeZone','businessDateCutoff','sessionRuleVersion','deviceControlMode','liveControlEnabled','secretsFile','logDirectory','serviceAccountSid','backupPolicyConfigured','directoryAclReviewed','networkModel'],['monitoring','recovery','backupExecution','backupSchedule','offsiteBackup']);
+ fields(c,['configVersion','applicationCommit','publicOrigin','listenHost','port','storeId','ledgerId','timeZone','businessDateCutoff','sessionRuleVersion','deviceControlMode','liveControlEnabled','secretsFile','logDirectory','serviceAccountSid','backupPolicyConfigured','directoryAclReviewed','networkModel'],['monitoring','recovery','backupExecution','backupSchedule','offsiteBackup','ktvskyStoreId']);
  if(backupSchedulePolicy(c.backupSchedule).enabled&&!backupExecutionPolicy(c.backupExecution).enabled)fail();
  backupExecutionPolicy(c.backupExecution);
  const offsite=offsiteBackupPolicy(c.offsiteBackup);
  if(offsite.enabled&&(!backupExecutionPolicy(c.backupExecution).enabled||!backupSchedulePolicy(c.backupSchedule).enabled))fail();
  if(c.recovery!==undefined)fields(c.recovery,['journalDirectory','operatorDbSecretsFile']);
  if(c.monitoring!==undefined)monitoringConfig(c.monitoring);
- if(c.configVersion!==1||!/^[a-f0-9]{40}$/.test(c.applicationCommit)||!privateHost(c.listenHost)||!Number.isInteger(c.port)||c.port<1024||c.port>65535||c.liveControlEnabled!==false||typeof c.backupPolicyConfigured!=='boolean'||c.directoryAclReviewed!==true||c.networkModel!=='private-vpn'||!/^S-1-5-(?:\d+-)*\d+$/.test(c.serviceAccountSid)||['S-1-5-18','S-1-5-32-544'].includes(c.serviceAccountSid))fail();
+ if(c.configVersion!==1||!/^[a-f0-9]{40}$/.test(c.applicationCommit)||!privateHost(c.listenHost)||!Number.isInteger(c.port)||c.port<1024||c.port>65535||typeof c.liveControlEnabled!=='boolean'||!['disabled','required'].includes(c.deviceControlMode)||c.liveControlEnabled&&c.deviceControlMode!=='required'||c.ktvskyStoreId!==undefined&&(typeof c.ktvskyStoreId!=='string'||!c.ktvskyStoreId.trim()||c.ktvskyStoreId.trim()!==c.ktvskyStoreId||c.ktvskyStoreId.length>191)||typeof c.backupPolicyConfigured!=='boolean'||c.directoryAclReviewed!==true||c.networkModel!=='private-vpn'||!/^S-1-5-(?:\d+-)*\d+$/.test(c.serviceAccountSid)||['S-1-5-18','S-1-5-32-544'].includes(c.serviceAccountSid))fail();
  let origin;try{origin=new URL(c.publicOrigin);}catch{fail();}
  if(origin.protocol!=='https:'||origin.origin!==c.publicOrigin||origin.username||origin.password||['localhost','127.0.0.1','[::1]'].includes(origin.hostname)||origin.hostname.endsWith('.localhost')||Number(origin.port||443)!==c.port)fail();
  return Object.freeze({...c});
@@ -83,7 +84,7 @@ export async function loadRuntimeConfig(path,env=process.env){
  return loaded;
 }
 export function runtimePublicFacts(config){
- return {configVersion:config.configVersion,backupPolicyConfigured:config.backupPolicyConfigured,directoryAclReviewed:config.directoryAclReviewed,businessDateCutoff:config.businessDateCutoff,sessionRuleVersion:config.sessionRuleVersion,liveControlEnabled:config.liveControlEnabled,applicationCommit:config.applicationCommit,publicOrigin:config.publicOrigin,listenHost:config.listenHost,port:config.port,storeId:config.storeId,ledgerId:config.ledgerId,timeZone:config.timeZone,deviceControlMode:config.deviceControlMode,networkModel:config.networkModel,monitoring:config.monitoring??null,...(config.backupExecution===undefined?{}:{backupExecution:backupExecutionPolicy(config.backupExecution)}),...(config.backupSchedule===undefined?{}:{backupSchedule:backupSchedulePolicy(config.backupSchedule)}),...(config.offsiteBackup===undefined?{}:{offsiteBackup:offsiteBackupPolicy(config.offsiteBackup)})};
+ return {configVersion:config.configVersion,backupPolicyConfigured:config.backupPolicyConfigured,directoryAclReviewed:config.directoryAclReviewed,businessDateCutoff:config.businessDateCutoff,sessionRuleVersion:config.sessionRuleVersion,liveControlEnabled:config.liveControlEnabled,applicationCommit:config.applicationCommit,publicOrigin:config.publicOrigin,listenHost:config.listenHost,port:config.port,storeId:config.storeId,ledgerId:config.ledgerId,timeZone:config.timeZone,deviceControlMode:config.deviceControlMode,...(config.ktvskyStoreId===undefined?{}:{ktvskyStoreId:config.ktvskyStoreId}),networkModel:config.networkModel,monitoring:config.monitoring??null,...(config.backupExecution===undefined?{}:{backupExecution:backupExecutionPolicy(config.backupExecution)}),...(config.backupSchedule===undefined?{}:{backupSchedule:backupSchedulePolicy(config.backupSchedule)}),...(config.offsiteBackup===undefined?{}:{offsiteBackup:offsiteBackupPolicy(config.offsiteBackup)})};
 }
 export function runtimeConfigFingerprint(config){
  return createHash('sha256').update(JSON.stringify(runtimePublicFacts(config))).digest('hex');
@@ -107,15 +108,22 @@ export async function materializeRuntimeContext(config,secrets){
   if(!cert.checkPrivateKey(key)||!cert.checkHost(new URL(config.publicOrigin).hostname)||Date.parse(cert.validFrom)>Date.now()||Date.parse(cert.validTo)<=Date.now()+86400000||!['rsa','ec','ed25519'].includes(key.asymmetricKeyType))fail();
   if(key.asymmetricKeyType==='rsa'&&key.asymmetricKeyDetails.modulusLength<2048)fail();
  }catch{throw runtimeFailure('RUNTIME_TLS_INVALID');}
- if(secrets.ktvsky){fields(secrets.ktvsky,['telno','password']);if(!secrets.ktvsky.telno||!secrets.ktvsky.password)fail();}
+ let ktvsky;
+ if(secrets.ktvsky){fields(secrets.ktvsky,['telno','password'],['storeId']);
+  if(secrets.ktvsky.storeId!==undefined&&config.ktvskyStoreId!==undefined&&secrets.ktvsky.storeId!==config.ktvskyStoreId)fail();
+  const candidate={...secrets.ktvsky,storeId:secrets.ktvsky.storeId??config.ktvskyStoreId};
+  if(!validKtvSkyCredentials({...candidate,storeId:candidate.storeId??'disabled'}))fail();
+  if(validKtvSkyCredentials(candidate))ktvsky=Object.freeze(candidate);
+ }
+ if(config.liveControlEnabled&&!ktvsky)fail();
  if(secrets.backup){fields(secrets.backup,[],['encryptionKey','signingKey']);}
  const url=new URL('mysql://localhost');url.hostname=db.host;url.port=String(db.port);url.username=db.user;url.password=db.password;url.pathname='/'+db.name;
  // File values are authoritative; ambient KTV_MYSQL_URL/provider/cookie settings cannot replace them.
- const apiEnv={NODE_ENV:'production',KTV_HTTP_ENV:'production',KTV_DEPLOYMENT_ENV:'production',KTV_API_MODE:'enabled',KTV_INSECURE_COOKIE:'false',KTV_MYSQL_URL:url.href,KTV_STORE_ID:config.storeId,KTV_LEDGER_ID:config.ledgerId,KTV_BUSINESS_TIME_ZONE:config.timeZone,KTV_PUBLIC_ORIGIN:config.publicOrigin,KTV_BUSINESS_DATE_CUTOFF:config.businessDateCutoff,KTV_SESSION_RULE_VERSION:config.sessionRuleVersion,DEVICE_CONTROL_MODE:config.deviceControlMode,KTVSKY_LIVE_CONTROL_ENABLED:'false'};
+ const apiEnv={NODE_ENV:'production',KTV_HTTP_ENV:'production',KTV_DEPLOYMENT_ENV:'production',KTV_API_MODE:'enabled',KTV_INSECURE_COOKIE:'false',KTV_MYSQL_URL:url.href,KTV_STORE_ID:config.storeId,KTV_LEDGER_ID:config.ledgerId,KTV_BUSINESS_TIME_ZONE:config.timeZone,KTV_PUBLIC_ORIGIN:config.publicOrigin,KTV_BUSINESS_DATE_CUTOFF:config.businessDateCutoff,KTV_SESSION_RULE_VERSION:config.sessionRuleVersion,DEVICE_CONTROL_MODE:config.deviceControlMode,KTVSKY_LIVE_CONTROL_ENABLED:String(config.liveControlEnabled)};
  const productionConfig=validateProductionConfig(apiEnv);
  const logDirectory=await externalDirectory(config.logDirectory);
  if(config.monitoring?.backupDirectory)await externalDirectory(config.monitoring.backupDirectory);
  if(config.recovery?.journalDirectory)await externalDirectory(config.recovery.journalDirectory);
  const configFingerprint=runtimeConfigFingerprint(config);
- return {config,productionConfig,apiEnv,logDirectory,configFingerprint,alertTransportConfig,tls:{cert:secrets.tls.certificate,key:secrets.tls.privateKey,minVersion:'TLSv1.2'},mysqlSsl:db.ca?{ca:db.ca,rejectUnauthorized:true}:undefined,redactionSecrets:[db.password,url.href,secrets.tls.privateKey,secrets.ktvsky?.telno,secrets.ktvsky?.password,secrets.backup?.encryptionKey,secrets.backup?.signingKey,secrets.alerting?.wecom?.secret].filter(Boolean)};
+ return {config,productionConfig,apiEnv,ktvsky,logDirectory,configFingerprint,alertTransportConfig,tls:{cert:secrets.tls.certificate,key:secrets.tls.privateKey,minVersion:'TLSv1.2'},mysqlSsl:db.ca?{ca:db.ca,rejectUnauthorized:true}:undefined,redactionSecrets:[db.password,url.href,secrets.tls.privateKey,secrets.ktvsky?.telno,secrets.ktvsky?.password,secrets.backup?.encryptionKey,secrets.backup?.signingKey,secrets.alerting?.wecom?.secret].filter(Boolean)};
 }

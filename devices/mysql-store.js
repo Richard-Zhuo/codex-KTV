@@ -4,7 +4,7 @@ import { decodeLedgerSnapshot, encodeLedgerSnapshot } from '../ledger/mysql-snap
 export class DeviceCommitOutcomeUnknown extends Error {
   constructor(cause){super('Device commit outcome unknown; query original workflow before dispatch',{cause});this.code='DEVICE_COMMIT_OUTCOME_UNKNOWN';}
 }
-export function createMySqlRoomControlStore({pool,database,ledgerId,bindSessionRevalidation,testOnly=false,bindRecoveryGuard}) {
+export function createMySqlRoomControlStore({pool,database,ledgerId,bindSessionRevalidation,testOnly=false,bindRecoveryGuard,requireConfirmedMapping=false}) {
   if(typeof pool?.getConnection!=='function' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(database??'') ||
       typeof ledgerId!=='string' || !ledgerId || ledgerId.length>64 || typeof bindSessionRevalidation!=='function' ||
       (testOnly && (isProductionEnvironment(process.env) || !(database==='jbhh_ktv_test'||/^jbhh_ktv_restore_[a-z0-9_]+$/.test(database)))))throw TypeError('Explicit room-control store scope required');
@@ -31,7 +31,7 @@ export function createMySqlRoomControlStore({pool,database,ledgerId,bindSessionR
         if(!head || !Number.isSafeInteger(Number(head.revision)))throw Error('Missing confirmed device ledger');
         const readDbNow=async()=>{const [[row]]=await connection.execute("SELECT DATE_FORMAT(UTC_TIMESTAMP(6), '%Y-%m-%dT%H:%i:%s.%fZ') AS db_now");return row.db_now;};
         const select=async(column,value)=>{const [[row]]=await connection.execute('SELECT * FROM '+workflows+' WHERE ledger_id=? AND '+column+'=? FOR UPDATE',[ledgerId,value]);return decode(row);};
-        const result=await work({...bindRoomControl(connection,database,ledgerId),sessionRevalidation:bindSessionRevalidation(connection),
+        const result=await work({...bindRoomControl(connection,database,ledgerId,{requireConfirmedMapping}),sessionRevalidation:bindSessionRevalidation(connection),
           readHead:async()=>({revision:Number(head.revision),state:decodeLedgerSnapshot(head.state_json,head.state_checksum)}),readDbNow,
           get:id=>select('workflow_id',id),findByOperation:key=>select('operation_key',key),findByOrder:id=>select('order_id',id),
           async write(record,expectedVersion){

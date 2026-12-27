@@ -12,7 +12,19 @@ export function changeWorkflow(record, fields, now, outcome) {
   const next={...record,...fields,version:record.version+1,updatedAt:now};
   if (!Number.isSafeInteger(next.version) || !DEVICE_STATES.includes(next.status)) throw TypeError('Invalid device workflow transition');
   next.roomReadiness=readinessFor(next.status);
-  next.events=[...record.events,{at:now,step:next.step,status:next.status,outcome}];
+  const event={at:now,step:next.step,status:next.status,outcome};
+  const history=record.events;
+  const observation=['offline','unknown','mutation-awaiting-valid-state','close-acknowledged-awaiting-state','open-acknowledged-awaiting-state','read-or-predispatch-retry','prior-device-mutation-unresolved'];
+  const same=(a,b)=>a&&b&&a.step===b.step&&a.status===b.status&&a.outcome===b.outcome;
+  const repeat=(old,current)=>({...old,lastAt:current.at,repeatCount:(old.repeatCount??1)+1});
+  // Repeated polls do not describe a new business mutation. Preserve the original
+  // observation time, latest observation time and exact repetition count.
+  if(observation.includes(outcome)&&same(history.at(-1),event))next.events=[...history.slice(0,-1),repeat(history.at(-1),event)];
+  else if(observation.includes(outcome)&&same(history.at(-2),event)&&same(history.at(-3),history.at(-1))&&['query-claimed','step-claimed'].includes(history.at(-1)?.outcome))
+    next.events=[...history.slice(0,-3),repeat(history.at(-3),history.at(-1)),repeat(history.at(-2),event)];
+  else next.events=[...history,event];
+  if(outcome==='step-claimed'||outcome==='query-claimed')next.offlineSince=record.offlineSince??null;
+  else next.offlineSince=next.status==='DEVICE_OFFLINE_WAIT'?(record.offlineSince??now):null;
   return next;
 }
 export function scopeMatches(input, evidence) {

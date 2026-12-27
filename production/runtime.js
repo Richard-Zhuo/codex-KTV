@@ -9,7 +9,8 @@ import {secureRequest,SECURITY_HEADERS,configureHttpServer,createTransportLoginL
 import {assertNormalStartupAllowed,readCurrentRecoveryControl} from '../recovery/production-cutover-journal.js';
 export const SHUTDOWN_MS=15000;
 export function createProductionRuntime(loaded,{logger=createSafeLogger({secrets:loaded.redactionSecrets}),services,operations,activation,backupExecution,backupScheduler,offsitePublisher}={}){
- services??=createHttpApiFromEnv(loaded.apiEnv,logger,{managed:true,mysqlSsl:loaded.mysqlSsl,loginGate:createTransportLoginLimiter(),operationalSnapshot:()=>{const snapshot=operations?.snapshot();return snapshot&&loaded.config.offsiteBackup?.enabled?{...snapshot,productionOffsite:productionOffsiteView(operations.store.read().observations.productionOffsite,Date.now(),loaded.config.offsiteBackup.maxAgeMs)}:snapshot;},onLoginOutcome:value=>operations?.login(value)});
+ let deviceHealth={enabled:loaded.config.deviceControlMode==='required'&&loaded.config.liveControlEnabled===true};
+ services??=createHttpApiFromEnv(loaded.apiEnv,logger,{managed:true,ktvsky:loaded.ktvsky,mysqlSsl:loaded.mysqlSsl,loginGate:createTransportLoginLimiter(),operationalSnapshot:()=>{const snapshot={...operations?.snapshot(),deviceControl:deviceHealth};return operations&&loaded.config.offsiteBackup?.enabled?{...snapshot,productionOffsite:productionOffsiteView(operations.store.read().observations.productionOffsite,Date.now(),loaded.config.offsiteBackup.maxAgeMs)}:snapshot;},onLoginOutcome:value=>operations?.login(value)});
  let phase='STARTING',lastReady=null,checking=null,stopping=null,activating=null,retryTimer=null;
  let startupBlocker='PRODUCTION_STARTUP_GATE_PENDING',operationsStarted=false,workerStarted=false;
  let activationPublished=false;
@@ -24,6 +25,7 @@ export function createProductionRuntime(loaded,{logger=createSafeLogger({secrets
  };
  const readiness=()=>phase==='LIVENESS_ONLY'?pendingReadiness():checking??(checking=(async()=>{
   let report;try{report=await boundedProbe(()=>services.readiness(),loaded.config.monitoring?.probeTimeoutMs??2500);}catch(error){report=readinessFailure(error);}
+  deviceHealth={enabled:loaded.config.deviceControlMode==='required'&&loaded.config.liveControlEnabled===true,...(Array.isArray(report.mapping?.checklist)?{mapped:report.mapping.checklist.filter(r=>r.enabled&&r.confirmed).length,total:report.mapping.checklist.length}:{})};
   const blockers=[...(report.blockers??[]).map(b=>b.code)];
   if(!loaded.config.backupPolicyConfigured)blockers.push('PRODUCTION_BACKUP_POLICY_REQUIRED');
   if(phase==='DRAINING'||phase==='STOPPED')blockers.push('RUNTIME_DRAINING');
@@ -64,6 +66,7 @@ export function createProductionRuntime(loaded,{logger=createSafeLogger({secrets
    if(phase!=='LIVENESS_ONLY')return false;
    let report;try{report=await boundedProbe(()=>services.readiness(),loaded.config.monitoring?.probeTimeoutMs??2500);}
    catch(error){report=readinessFailure(error);}
+   if(Array.isArray(report.mapping?.checklist))deviceHealth={...deviceHealth,mapped:report.mapping.checklist.filter(r=>r.enabled&&r.confirmed).length,total:report.mapping.checklist.length};
    if(!report.ready){
     startupBlocker=report.blockers?.[0]?.code??'PRODUCTION_NOT_READY';return false;
    }

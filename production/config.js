@@ -13,7 +13,7 @@ export function validateProductionConfig(env) {
   if(timeZone!=='UTC'&&!/^[A-Za-z_]+(?:\/[A-Za-z0-9_+\-]+)+$/.test(timeZone))fail();
   try{new Intl.DateTimeFormat('en',{timeZone}).format(0);}catch{fail();}
   if(env.KTV_BUSINESS_DATE_CUTOFF!==BUSINESS_DAY_POLICY.cutoff||env.KTV_SESSION_RULE_VERSION!==SESSION_RULE_VERSION)fail();
-  if(!['disabled','required'].includes(env.DEVICE_CONTROL_MODE)||env.KTVSKY_LIVE_CONTROL_ENABLED!=='false')fail();
+  if(!['disabled','required'].includes(env.DEVICE_CONTROL_MODE)||!['false','true'].includes(env.KTVSKY_LIVE_CONTROL_ENABLED)||env.KTVSKY_LIVE_CONTROL_ENABLED==='true'&&env.DEVICE_CONTROL_MODE!=='required')fail();
   let url,origin;
   try{url=new URL(env.KTV_MYSQL_URL);origin=new URL(env.KTV_PUBLIC_ORIGIN);}catch{fail();}
   const database=decodeURIComponent(url.pathname.slice(1));
@@ -23,5 +23,5 @@ export function validateProductionConfig(env) {
   return Object.freeze({environment:'production',database,storeId:env.KTV_STORE_ID,ledgerId:env.KTV_LEDGER_ID,timeZone,
     businessCutoff:BUSINESS_DAY_POLICY.cutoff,sessionRuleVersion:SESSION_RULE_VERSION,
     sessions:{DAY:'14:00–18:00',NIGHT:'18:00–02:00',CLOSED:'02:00–14:00'},
-    deviceControlMode:env.DEVICE_CONTROL_MODE,liveControlEnabled:false});
+    deviceControlMode:env.DEVICE_CONTROL_MODE,liveControlEnabled:env.KTVSKY_LIVE_CONTROL_ENABLED==='true'});
 }

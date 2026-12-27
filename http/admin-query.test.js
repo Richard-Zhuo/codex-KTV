@@ -219,3 +219,7 @@ test('审计合并时间倒序最多50条，姓名、金额、动作白名单和
  assert.equal(projectAdminSnapshot(h,context(['backend.view']),{employees,auditRows:source}).view.sensitiveAudit,undefined);
  assert.equal(projectAdminSnapshot(h,context(['backend.view','identity.manage']),{employees,auditRows:source}).view.sensitiveAudit.length,50);
 });
+
+test('唱机健康仅投影启用和映射计数，不泄露凭据',()=>{
+ const v=projectAdminOperations({deviceControl:{enabled:true,mapped:8,total:9,telno:'synthetic-secret',password:'synthetic-secret',token:'synthetic-secret'}});assert.deepEqual(v.deviceControl,{enabled:true,mapped:8,total:9});assert.doesNotMatch(JSON.stringify(v),/synthetic-secret/);assert.equal(projectAdminOperations().deviceControl.enabled,null);
+});

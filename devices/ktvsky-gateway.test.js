@@ -73,7 +73,8 @@ test('session cache, bounded concurrent login, local TTL and explicit re-auth af
  await Promise.all([f.gateway.ensureSession(),f.gateway.ensureSession()]);
  assert.equal(f.requests.length,1);await f.gateway.ensureSession();assert.equal(f.requests.length,1);
  clock=101;assert.equal((await f.gateway.ensureSession()).ready,true);assert.equal(f.requests.length,2);
- clock=202;assert.equal((await f.gateway.ensureSession()).code,'AUTH_REQUIRED');assert.equal(f.requests.length,2);
+ for(let n=2;n<9;n++){clock=n*101;assert.equal((await f.gateway.ensureSession()).ready,true);}
+ assert.equal(f.requests.length,9);clock=14*24*60*60*1000;assert.equal((await f.gateway.ensureSession()).ready,true);assert.equal(f.requests.length,10);
 });
 for(const authFailure of [401,403,30010,30011])test('auth failure '+authFailure+' invalidates session without retrying mutation',async t=>{
  let clock=0;
@@ -85,7 +86,7 @@ for(const authFailure of [401,403,30010,30011])test('auth failure '+authFailure+
  }});
  const result=await f.gateway.closeRoom(deviceInput);assert.equal(result.kind,'UNKNOWN');
  assert.equal(result.diagnosticCode,'AUTH_REQUIRED');assert.equal(controls(f).length,1);
- assert.equal((await f.gateway.ensureSession()).code,'AUTH_REQUIRED');
+ assert.equal((await f.gateway.ensureSession()).ready,true);
  clock=31000;assert.equal((await f.gateway.ensureSession()).ready,true);
  await f.gateway.closeRoom(deviceInput);assert.equal(controls(f).length,1);
  assert.equal(JSON.stringify([result,f.logs]).includes('secret response detail'),false);
@@ -174,4 +175,11 @@ for(const action of ['closeRoom','openRoom'])test('shutdown during provider auth
  const running=f.gateway[action]({...deviceInput,canDispatch:()=>accepting});await began;accepting=false;release();
  const result=await running;assert.equal(result.kind,'UNKNOWN');assert.equal(controls(f).length,0);
  assert.equal(f.requests.filter(r=>r.path==='/h5/login').length,1);
+});
+
+test('consecutive login failures cool down and success resets the counter',async t=>{
+ let clock=0,fail=true;const f=await providerFixture(t,{gatewayOptions:{now:()=>clock,sessionTtlMs:100,reauthCooldownMs:50,maxLoginAttempts:3},handler:({entry,res})=>{if(entry.path==='/h5/login'&&fail){res.end(JSON.stringify({code:30010}));return true;}return false;}});
+ for(let i=0;i<3;i++)assert.equal((await f.gateway.ensureSession()).ready,false);
+ fail=false;clock=49;assert.equal((await f.gateway.ensureSession()).ready,false);assert.equal(f.requests.length,3);
+ clock=50;assert.equal((await f.gateway.ensureSession()).ready,true);clock=151;assert.equal((await f.gateway.ensureSession()).ready,true);assert.equal(f.requests.length,5);
 });

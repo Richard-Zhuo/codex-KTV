@@ -1,7 +1,6 @@
 import { employeeDisplay, recorderLabel } from '../context.js';
 export function purchasedHalfDozens(count){const halves=Math.floor(count/6);return halves===0?'不足半打':halves===1?'半打':Math.floor(halves/2)+'打'+(halves%2?'半':'');}
-import { isDevicePending } from '../device-progress.js';
-import { showOpeningProgress } from '../opening-progress.js';
+import { deviceProgressLabel } from '../device-progress.js';
 // Phase 7 自 app.js 迁入；唯一机械转换：模块级可变状态（state/page/filter/searchTerm/
 // reportPeriod/storageProblem/APP_ENTRY/DEFAULT_PAGE/modal 等）→ ctx.*，函数体逐字保留。
 
@@ -35,7 +34,7 @@ export function roomMoveActions(o, can) {
   return `<div class="room-move-actions">${btn('转房','transferRoom',`data-id="${esc(o.id)}"`)}${can('payment.settle')?btn('合并','mergeRooms',`data-id="${esc(o.id)}"`):''}</div>`;
 }
 export function roomMoveTargets(state,o,merging,formal=false) {
-  if(!o||o.kind!=='room'||o.status!=='营业中'||o.deviceWorkflowId||o.deviceControl?.mode==='required'||!state.rooms.some(r=>r.id===o.room&&r.status==='营业中'&&r.order===o.id))return [];
+  if(!o||o.kind!=='room'||o.status!=='营业中'||o.deviceControl?.mode==='required'&&o.deviceControl.movementBlocked!==false||!state.rooms.some(r=>r.id===o.room&&r.status==='营业中'&&r.order===o.id))return [];
   const blocker=x=>formal?(x.mergeBlocker??'无法核对待审事项'):roomMergeBlocker(state,x);
   if(merging&&blocker(o))return [];
   return state.rooms.filter(r=>{
@@ -48,14 +47,13 @@ export function roomMoveTargets(state,o,merging,formal=false) {
 export function roomMoveDialog(id,merging=false) {
   if(!allowedPermission('room.open')||merging&&!allowedPermission('payment.settle'))throw Error('当前身份没有操作权限');
   const o=ctx.state.orders.find(x=>x.id===id);
-  if(o?.deviceWorkflowId||o?.deviceControl?.mode==='required'){toast('设备绑定房间暂不能转房或合并');return;}
+  if(o?.deviceControl?.mode==='required'&&o.deviceControl.movementBlocked!==false){toast('唱机控制尚未核对，请稍后转房或合并');return;}
   const targets=roomMoveTargets(ctx.state,o,merging,Boolean(ctx.formal));
   if(!targets.length){toast((merging&&(o?.mergeBlocker||(!ctx.formal&&roomMergeBlocker(ctx.state,o))))|| (merging?'没有可合并的同营业日房间，请先处理待审核项':'没有可转入的空闲房间'));return;}
   openDialog(merging?'合并账单':'转房',`<label>目标房间<select name="targetRoom" required>${options(targets.map(r=>[r.id,r.id+' · '+r.type]))}</select></label><p class="notice">${merging?'源房变待清洁，账单和历史付款并入目标房。存在待审核项须先处理。':'原账单金额不变，源房转为待清洁。'}</p>`,merging?'确认合并':'确认转房',merging?'mergeRooms':'transferRoom',{order:id});
 }
 function showOrder(id) {
   const o=ctx.state.orders.find(o=>o.id===id);
-  if(ctx.formal && isDevicePending(o)){const room=ctx.state.rooms.find(r=>r.id===o.room);if(room)showOpeningProgress(room);return;}
   const bonus=(o.bonusGifts||[]).map(line=>{
     if (line.portions) return `<div class="bill-line"><span>赠送 · ${esc(line.productNameSnapshot)} ${line.portions}份</span><b>¥0</b></div>`;
     const drinks=(line.drinks||[]).filter(drink=>drink.count), unchanged=drinks.length===1&&drinks[0].product===line.product&&drinks[0].count===line.bottles;
@@ -79,7 +77,7 @@ function showOrder(id) {
   const exchangeable=[...o.drinks,...o.sales.flatMap(line=>line.drinks||[]),...(o.bonusGifts||[]).flatMap(line=>line.drinks||[])].some(line=>line.count&&product(productIdOf(line)).exchangeLevel&&product(productIdOf(line)).exchangeLevel!==4);
   const actions=o.status==='营业中'?`<div class="action-grid">${allowedPermission('order.sale')?`${btn('＋ 加商品','sale',`data-id="${id}"`,'primary')}${btn('＋ 加其他','otherCharge',`data-id="${id}"`)}`:''}${exchangeable&&allowedPermission('order.exchange')?btn('⇄ 换酒水','exchange',`data-id="${id}"`):''}${allowedPermission('order.gift')?btn('＋ 赠酒水小吃','gift',`data-id="${id}"`):''}${o.kind!=='retail'&&allowedPermission('room.reserve')?btn('预订未来场次','reserveFuture',`data-id="${esc(o.room)}"`):''}${allowedPermission('payment.collect')&&billNextCharge(o,ctx.state.catalog)?btn('收钱','collect',`data-id="${id}"`,'primary'):''}${roomMoveActions(o,allowedPermission)}${allowedPermission('payment.settle')||allowedPermission('credit.apply')?btn('结账','checkout',`data-id="${id}"`,'primary'):''}</div>`:'';
   const openingDetails=o.gift||o.drinks.length?`<div class="bill-line"><span>${o.voucher?'平台券赠饮（已含）':'套餐赠饮（已含）'}</span><b>${money(o.gift-(o.mergedPackages||[]).reduce((n,p)=>n+p.giftCents,0))}</b></div><div class="drink-list">${o.drinks.filter(d=>d.count).map(d=>`<p>${d.productNameSnapshot || `历史商品（${productIdOf(d)}）`} <b>${d.count} 支</b></p>`).join('')}${(o.extras||[]).map(d=>`<p>${extraLabels[d.product] || d.productNameSnapshot || `历史配品（${productIdOf(d)}）`} ${d.count} 份 · ${d.served?'已上':'待上'}</p>`).join('')}</div>`:'';
-  openDialog(`${o.room??'零售'} · 账单`, `<div class="quote"><span>本单总额</span><strong>${money(total(o))}</strong><p>${o.status} · ${date(o.time)} 开房<br>已收 ${money(received)} · 待收 ${money(due)}</p></div>${voucherNotice}${origin}${(o.roomTransfers||[]).length?`<p class="muted">转自 ${esc(o.roomTransfers.map(t=>t.fromRoom).join(" → "))}</p>`:''}${reservationListMarkup(o.room)}<div class="bill-line"><span>基础包间费</span><b>${money(o.base-(o.mergedPackages||[]).reduce((n,p)=>n+p.baseCents,0))}</b></div>${openingDetails}${(o.mergedPackages||[]).map(p=>`<div class="bill-line"><span>合并自 ${esc(p.room)} · 房费/套餐</span><b>${money(p.baseCents+p.giftCents)}</b></div>`).join('')}${saleLines}${otherLines}${bonus}${requests}${received?`<div class="bill-line"><span>已登记收款</span><b>${money(received)}</b></div>`:''}<p class="muted">加时费 ¥0 · 按开房时段计价</p>${actions}`);
+  openDialog(`${o.room??'零售'} · 账单`, `<div class="quote"><span>本单总额</span><strong>${money(total(o))}</strong><p>${o.status} · ${date(o.time)} 开房<br>已收 ${money(received)} · 待收 ${money(due)}</p></div>${o.deviceControl?.mode==='required'?`<p role="status" data-device-bill="${esc(o.id)}">唱机：${esc(deviceProgressLabel(o))} · 账单可正常操作</p>${btn('刷新唱机状态','formalRefresh','','secondary')}`:''}${voucherNotice}${origin}${(o.roomTransfers||[]).length?`<p class="muted">转自 ${esc(o.roomTransfers.map(t=>t.fromRoom).join(" → "))}</p>`:''}${reservationListMarkup(o.room)}<div class="bill-line"><span>基础包间费</span><b>${money(o.base-(o.mergedPackages||[]).reduce((n,p)=>n+p.baseCents,0))}</b></div>${openingDetails}${(o.mergedPackages||[]).map(p=>`<div class="bill-line"><span>合并自 ${esc(p.room)} · 房费/套餐</span><b>${money(p.baseCents+p.giftCents)}</b></div>`).join('')}${saleLines}${otherLines}${bonus}${requests}${received?`<div class="bill-line"><span>已登记收款</span><b>${money(received)}</b></div>`:''}<p class="muted">加时费 ¥0 · 按开房时段计价</p>${actions}`);
 }
 
 function giftDialog(id) {
@@ -113,7 +111,7 @@ function giftDialog(id) {
 
 function saleDialog(id, staffMode=false) {
   if (!sellableProducts(ctx.state.catalog).length) throw Error('当前没有可销售商品');
-  const activeOrders=ctx.state.orders.filter(order=>order.kind!=='retail'&&order.status==='营业中'&&(!ctx.formal||!isDevicePending(order)));
+  const activeOrders=ctx.state.orders.filter(order=>order.kind!=='retail'&&order.status==='营业中');
   ctx.salePricePlanId = ctx.state.orders.find(order => order.id === (id || activeOrders[0]?.id))?.businessSession?.pricePlanId;
   const orderField=staffMode?`<label>归属账单<select name="order" required>${options(activeOrders.map(order=>[order.id,`${order.room} · ${money(total(order))} · ${order.openedBy || order.person || '未记录'}`]),id)}</select></label><label>归属员工<select name="employee" required>${employeeOptions()}</select></label>`:ctx.formalEnabled?`<label>归属员工<select name="creditedEmployeeId" required>${employeeOptions()}</select></label>`:'';
   openDialog(staffMode?'为员工登记增购商品':'加商品',`${orderField}<p class="notice">可添加多种商品。</p><div id="sale-items">${saleItemRow()}</div>${btn('＋ 添加一种商品','addSaleItem','','secondary full')}<div id="sale-total" class="quote compact"></div>`, '确认加单','sale',staffMode?{}:{order:id});

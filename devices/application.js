@@ -1,3 +1,4 @@
+import { authorizeKtvSkyStep } from './ktvsky-gateway.js';
 import { verifyRemainingCountdown } from './ktvsky-countdown.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { requireTrustedPermission, AuthorizationDenied } from '../shared/identity.js';
@@ -28,23 +29,24 @@ export function createRoomControlApplication({store,gateway,mappings,allowTestGa
     const context=await revalidateCommandSession(tx,credential);requireTrustedPermission(context,'room.open');return context;
   }
   async function callGateway(input,queryOnly) {
-    const abort=new AbortController();let timer;
+    const abort=new AbortController();let timer,mutationStarted=false;
     const work=async()=>{
       const session=await gateway.ensureSession({provider:input.provider,signal:abort.signal});
-      if(abort.signal.aborted || session?.ready!==true)return {...input,signal:undefined,kind:'UNKNOWN',diagnosticCode:session?.code==='AUTH_REQUIRED'?'AUTH_REQUIRED':'DEVICE_UNKNOWN'};
+      if(abort.signal.aborted || session?.ready!==true)return {...input,signal:undefined,kind:'UNKNOWN',notDispatched:true,diagnosticCode:session?.code==='AUTH_REQUIRED'?'AUTH_REQUIRED':'DEVICE_UNKNOWN'};
       if(queryOnly)return gateway.queryRoomState({...input,signal:abort.signal});
       const status=await gateway.getRoomStatus({...input,signal:abort.signal});
-      if(abort.signal.aborted || !scopeMatches(input,status))return {kind:'UNKNOWN'};
+      if(abort.signal.aborted || !scopeMatches(input,status))return {...input,kind:'UNKNOWN',notDispatched:true};
       if(status.room?.online===false)return {...status,kind:'OFFLINE',notDispatched:true};
-      if(status.room?.online!==true)return {kind:'UNKNOWN'};
+      if(status.room?.online!==true)return {...input,kind:'UNKNOWN',notDispatched:true};
       if(input.step==='STATUS')return status;
       if(input.step==='CLOSE' && typeof status.room.open!=='boolean')return {kind:'UNKNOWN'};
       if(input.step==='CLOSE' && status.room.open===false)return {...status,kind:'PRECONDITION_SATISFIED'};
       const method={CLOSE:'closeRoom',OPEN:'openRoom',VERIFY:'queryRoomState'}[input.step];
       if(['CLOSE','OPEN'].includes(input.step)&&!canDispatch())return {kind:'UNKNOWN',notDispatched:true};
-      return gateway[method]({...input,signal:abort.signal,canDispatch});
+      mutationStarted=['CLOSE','OPEN'].includes(input.step);
+      return gateway[method](authorizeKtvSkyStep({...input,signal:abort.signal,canDispatch}));
     };
-    try{return await Promise.race([work(),new Promise(resolve=>{timer=setTimeout(()=>{abort.abort();resolve({kind:'UNKNOWN'});},timeoutMs);})]);}
+    try{return await Promise.race([work(),new Promise(resolve=>{timer=setTimeout(()=>{abort.abort();resolve({...input,kind:'UNKNOWN',notDispatched:!mutationStarted});},timeoutMs);})]);}
     catch{return {kind:'UNKNOWN'};}
     finally{clearTimeout(timer);}
   }
@@ -98,7 +100,7 @@ export function createRoomControlApplication({store,gateway,mappings,allowTestGa
         const observingMutation=observingClose || observingOpen;
         const recovering=!observingMutation && (record.uncertain || Boolean(record.inFlight));
         const configured=await targetFor(tx,record.internalRoomId);
-        if(!recovering && (!stillOwnsRoom(head,record) || !configured?.enabled || configured.provider!==record.provider || configured.externalDeviceId!==record.externalDeviceId)){
+        if(!recovering && !observingMutation && (!stillOwnsRoom(head,record) || !configured?.enabled || configured.provider!==record.provider || configured.externalDeviceId!==record.externalDeviceId)){
           const next=changeWorkflow(record,{status:'DEVICE_FAILED',inFlight:null},context.dbNow,'order-or-mapping-changed');await tx.write(next,record.version);return {immediate:next};
         }
         // A persisted, valid OPEN observation is historical success. The provider's
@@ -110,9 +112,12 @@ export function createRoomControlApplication({store,gateway,mappings,allowTestGa
         let countdown;
         if(!recovering && !observingMutation && !record.openConfirmedAt){try{countdown=countdownFor(record.businessSession,context.dbNow);}catch{
           const next=changeWorkflow(record,{status:'DEVICE_FAILED',inFlight:null},context.dbNow,'session-ended');await tx.write(next,record.version);return {immediate:next};}}
+        if(!recovering&&!observingMutation&&['CLOSE','OPEN'].includes(record.step)&&await tx.hasOtherUnsettledMutation?.(record)){
+          const next=changeWorkflow(record,{status:'DEVICE_UNKNOWN',uncertain:false,inFlight:null},context.dbNow,'prior-device-mutation-unresolved');await tx.write(next,record.version);return {immediate:next};
+        }
         const attemptId=randomUUID(),stepId=record.id+':'+record.step;
         const next=changeWorkflow(record,{status:observingMutation?'DEVICE_VERIFYING':recovering?'DEVICE_UNKNOWN':statusForStep(record.step),
-          inFlight:{attemptId,until:new Date(Date.parse(context.dbNow)+leaseMs).toISOString()}},context.dbNow,recovering?'query-claimed':'step-claimed');
+          inFlight:{attemptId,until:new Date(Date.parse(context.dbNow)+leaseMs).toISOString()}},context.dbNow,recovering||observingMutation?'query-claimed':'step-claimed');
         await tx.write(next,record.version);
         return {record:next,attemptId,recovering,observingClose,observingOpen,observingMutation,input:{provider:record.provider,externalDeviceId:record.externalDeviceId,
           workflowId:record.id,stepId,step:record.step,targetEndAt:record.businessSession.targetEndAt,...countdown,
@@ -160,6 +165,7 @@ export function createRoomControlApplication({store,gateway,mappings,allowTestGa
             status=statusForStep(step);uncertain=false;outcome='queried-not-applied-safe';
           }
         }
+        if(!claim.recovering&&!claim.observingMutation&&(!['CLOSE','OPEN'].includes(record.step)||evidence.notDispatched===true)&&status==='DEVICE_UNKNOWN'){uncertain=false;outcome='read-or-predispatch-retry';}
         if(claim.observingMutation && !scoped){status='DEVICE_VERIFYING';uncertain=false;outcome='mutation-awaiting-valid-state';}
         const safeEvidence=scoped?{kind:['STATE','APPLIED','ACKNOWLEDGED','PRECONDITION_SATISFIED','FAILED','OFFLINE','UNKNOWN'].includes(evidence.kind)?evidence.kind:'UNKNOWN',
           diagnosticCode:evidence.diagnosticCode==='AUTH_REQUIRED'?'AUTH_REQUIRED':null,
@@ -167,7 +173,7 @@ export function createRoomControlApplication({store,gateway,mappings,allowTestGa
           online:evidence.room?.online===true,open:evidence.room?.open===true,
           targetMatched:evidence.room?.countdownTargetEndAt===record.businessSession.targetEndAt}:null;
         const openDispatch=record.openDispatch ?? (record.step==='OPEN' && evidence.kind==='ACKNOWLEDGED' && scoped &&
-          typeof evidence.sentAt==='string' ? {requestedCountdownSeconds:claim.input.countdownSeconds,sentAt:evidence.sentAt}:null);
+          typeof evidence.sentAt==='string' ? {requestedCountdownSeconds:evidence.requestedCountdownSeconds??claim.input.countdownSeconds,sentAt:evidence.sentAt}:null);
         const openConfirmedAt=record.openConfirmedAt ?? ((record.step==='OPEN' && step==='VERIFY' && !uncertain)?now:null);
         const next=changeWorkflow(record,{status,step,uncertain,closeAcknowledged,openAcknowledged,closePrerequisite,openDispatch,openConfirmedAt,inFlight:null,lastEvidence:safeEvidence},now,outcome);
         await tx.write(next,record.version);return next;

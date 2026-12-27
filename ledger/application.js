@@ -1,3 +1,4 @@
+import { deviceMutationUnsettled } from '../devices/mysql-port.js';
 // Stage 1 protocol plus an explicit session-authenticated execution path. No transport or UI.
 import { createHash } from 'node:crypto';
 import { transact } from '../rules.js';
@@ -123,15 +124,22 @@ export function createLedgerApplication({ store, principal, executionMode = 'dem
               orderBusinessDaySnapshot(context.dbNow, { timeZone: businessTimeZone }));
           }
           if (trusted && request.action === 'open') executionContext = await resolveVoucherOpeningContext(transaction, executionContext, request.payload);
-          if (trusted && request.action !== 'open') {
-            const order = state.orders.find(o => o.id === request.payload.order);
-            if (order?.deviceControl?.mode === 'required') {
+          // Preserve the existing cancellation admission; checkout and ordinary service writes do not depend on device readiness.
+          if(trusted&&request.action==='cancelOrder'){
+            const order=state.orders.find(o=>o.id===request.payload.order);
+            if(order?.deviceControl?.mode==='required'){const r=await transaction.roomControl.findByOrder(order.id);if(!r||r.roomReadiness!=='ACTIVE')throw new BusinessRejection('设备尚未确认开房，请先查看进度');}
+          }
+          const moving=trusted&&['transferRoom','mergeRooms'].includes(request.action);
+          if(moving){
+            const target=state.rooms.find(r=>r.id===request.payload.targetRoom);
+            const orders=state.orders.filter(o=>o.id===request.payload.order||o.id===target?.order);
+            for(const order of orders)if(order.deviceControl?.mode==='required'||order.deviceWorkflowId){
               const record=await transaction.roomControl.findByOrder(order.id);
-              if (!record || record.roomReadiness !== 'ACTIVE') throw new BusinessRejection('设备尚未确认开房，请先查看进度');
+              if(deviceMutationUnsettled(record))throw new BusinessRejection('唱机控制尚未核对，请稍后转房或合并');
             }
           }
           nextState = transactCommand(state, request.action, request.payload, request.operationKey,
-            trusted ? { mode: 'trusted', context: executionContext } : { mode: 'demo' });
+            trusted ? { mode: 'trusted', context: executionContext, deviceMoveVerified:moving } : { mode: 'demo' });
           if (trusted && request.action === 'open') {
             const order=nextState.orders.find(o=>o.id===executionContext.openingOrderId);
             order.openingOperationKey=request.operationKey;

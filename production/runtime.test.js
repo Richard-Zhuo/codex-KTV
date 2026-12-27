@@ -34,3 +34,9 @@ test('development HTTP composition refuses production, implicit production and u
  const {createKtvServer}=await import('../server.js');
  for(const e of [env,{KTV_API_MODE:'enabled'},{KTV_DEPLOYMENT_ENV:'unknown'}])assert.throws(()=>createKtvServer({api:null,env:e}));
 });
+
+test('runtime explicitly admits required live flags and rejects malformed store scope',()=>{
+ const live={...sample,deviceControlMode:'required',liveControlEnabled:true,ktvskyStoreId:'synthetic-store'};
+ assert.equal(validateRuntimeConfig(live,env).liveControlEnabled,true);
+ for(const store of ['', '  ', 123, 'bad\n'])assert.throws(()=>validateRuntimeConfig({...live,ktvskyStoreId:store},env));
+});

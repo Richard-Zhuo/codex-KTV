@@ -1,6 +1,6 @@
-const labels=Object.freeze({DEVICE_PENDING:'正在开房',DEVICE_OFFLINE_WAIT:'等待设备上线',
-  DEVICE_CLOSING:'正在重置点歌设备',DEVICE_OPENING:'正在开台',DEVICE_VERIFYING:'正在确认',
-  DEVICE_UNKNOWN:'设备状态待确认',DEVICE_FAILED:'设备异常',ACTIVE:'营业中'});
+const labels=Object.freeze({DEVICE_PENDING:'正在确认',DEVICE_OFFLINE_WAIT:'等待上线',
+  DEVICE_CLOSING:'正在重置',DEVICE_OPENING:'正在开台',DEVICE_VERIFYING:'核验中',
+  DEVICE_UNKNOWN:'异常待查',DEVICE_FAILED:'异常待查',ACTIVE:'已开台',TRANSFERRED:'转房后请核对唱机'});
 export function deviceProgressLabel(value) {
   return value?.deviceControl?.mode==='required' ? labels[value.deviceControl.status]??'设备状态待确认' : value?.status??'';
 }

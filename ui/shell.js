@@ -98,7 +98,7 @@ async function commit(action, data, key) {
       if (ctx.modal.open) ctx.modal.close();
       ctx.formal.lastError = outcome.error ?? null;
       render();
-      toast(action==='open' && outcome.result?.result?.businessState==='OPENING' ? '开房申请已保存，正在确认设备；请勿重复开房' : outcome.refreshed ? '已更新' :
+      toast(action==='open' && outcome.result?.result?.businessState==='OPENING' ? '已开房，可正常操作账单；唱机正在确认' : outcome.refreshed ? '已更新' :
         '写入结果已确认，正在重新读取门店状态');
       return outcome;
     } catch (error) {

@@ -292,9 +292,10 @@ export function transact(original, action, data = {}, key, execution = { mode: '
   s.catalog = mergeCatalog(s.catalog);
   s.catalogSchemaVersion = s.catalog.schemaVersion;
   assertCatalogPackagePrices(s.catalog);
+  const deviceMoveVerified=execution.deviceMoveVerified===true;
   if (context) {
     // Only migrated commands; never evaluate demo identity or clock.
-    const execution = { mode: 'trusted', context };
+    const execution = { mode: 'trusted', context, deviceMoveVerified };
     if (FINANCIAL_ACTIONS.includes(action)) executeFinancialCommand(s, action, data, execution);
     else if (['transferRoom','mergeRooms'].includes(action)) moveRoomOrder(s, action, data, execution);
     else if (CATALOG_COMMAND_ACTIONS.includes(action)) executeCatalogCommand(s, action, data, execution);

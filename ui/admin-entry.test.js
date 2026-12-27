@@ -251,3 +251,9 @@ test('后台账号启停与重置按钮提交受控接口、禁止本人停用�
  await submit(1,'reset');await submit(1,'status');await submit(1,'reset');await submit(1,'status');
  assert.deepEqual(calls,[{targetPrincipalId:target,newPassword:'synthetic-secret'},{targetPrincipalId:target,enabled:false},{targetPrincipalId:target,enabled:true}]);assert.equal(reads,4);assert.doesNotMatch(app.innerHTML,/synthetic-secret/);
 });
+
+test('后台健康栏显示脱敏唱机联动开关和确认映射数',()=>{
+ const s=snapshot(9),model={phase:'ready',session:{permissionIds:['backend.view']},snapshot:s};s.view.operations={deviceControl:{enabled:true,mapped:8,total:9}};
+ const html=renderAdminPage(model);assert.match(html,/唱机联动/);assert.match(html,/已启用/);assert.match(html,/8 \/ 9/);
+ s.view.operations={deviceControl:{enabled:false}};assert.match(renderAdminPage(model),/未启用/);
+});

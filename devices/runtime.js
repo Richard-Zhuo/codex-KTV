@@ -5,7 +5,7 @@ import { createRoomControlWorker } from './worker.js';
 // Explicit server composition; never accepts browser supplied control targets or identity.
 export function createRoomControlRuntime({pool,database,ledgerId,authStore,gateway,testOnly=false,intervalMs=2000,recoveryGuard=!testOnly}) {
   let accepting=true;
-  const store=createMySqlRoomControlStore({pool,database,ledgerId,bindSessionRevalidation:authStore.bindSessionRevalidation,testOnly,...(recoveryGuard?{bindRecoveryGuard:bindRecoveryWriteGuard}:{})});
+  const store=createMySqlRoomControlStore({pool,database,ledgerId,bindSessionRevalidation:authStore.bindSessionRevalidation,testOnly,requireConfirmedMapping:gateway.productionEnabled===true,...(recoveryGuard?{bindRecoveryGuard:bindRecoveryWriteGuard}:{})});
   const application=createRoomControlApplication({store,gateway,serverWorker:true,allowTestGateway:testOnly,canDispatch:()=>accepting});
   const guarded=recoveryGuard ? {advance:(...args)=>withRecoveryDispatch(pool,database,()=>application.advance(...args))} : application;
   const worker=createRoomControlWorker({store,application:guarded,intervalMs});

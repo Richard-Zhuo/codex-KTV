@@ -523,3 +523,5 @@ Deployment boundary and packaging: [Stage5C](STAGE5C_DEPLOYMENT_RUNTIME.md). Exa
 - 商品及挂账原子提交：sales.js 的 submitRetailSale / applyCredit，rules.js 的 rejectedRetail 及 pay / credit 命令分支，ledger/command-policy.js 的 authorizeCommand。
 - 员工、管理端：ui/dialogs/retail.js、ui/forms.js、ui/dialogs/orders.js、ui/pages/retail.js、ui/pages/tasks.js、http/staff-query.js、http/admin-query.js。
 - 定向闭环：ledger/trusted-sales.test.js、http/staff-query.test.js、http/admin-query.test.js、ui/retail-entry.test.js；其中可信销售测试直接验证现有正式报表及三表导出。不新增 HTTP action 或数据库迁移。
+
+- 唱机生产准入：`production/runtime-config.js`、`production/readiness.js`、`http/bootstrap.js`；持久化设备步骤：`devices/application.js`、`devices/mysql-port.js`；网关：`devices/ktvsky-gateway.js`。定向测试见对应 `*.test.js` 与 `ledger/trusted-open.test.js`。

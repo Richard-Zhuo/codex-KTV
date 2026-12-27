@@ -155,9 +155,9 @@ export function mergedFactOrigin(state, order, factId, key) {
     order = sources[0];
   }
 }
-export function roomMergeBlocker(state, order) {
+export function roomMergeBlocker(state, order, deviceMoveVerified=false) {
   if (!order || order.status !== '营业中' || order.kind !== 'room' || order.cancellation || order.mergedIntoOrderId) return '账单已变化';
-  if (order.deviceWorkflowId || order.deviceControl?.mode === 'required') return '设备绑定房间暂不能转房或合并';
+  if (!deviceMoveVerified&&(order.deviceWorkflowId||order.deviceControl?.mode==='required')&&order.deviceControl?.movementBlocked!==false) return '唱机控制尚未核对，请稍后转房或合并';
   if (order.credit || (order.giftRequests || []).some(r => !['已批准','已驳回'].includes(r.status)) ||
       order.roundingReview && !['已批准','已驳回'].includes(order.roundingReview.status) || (order.roundingHistory || []).some(r => r.roundingReview && !['已批准','已驳回'].includes(r.roundingReview.status)) ||
       (state.financialRequests || []).some(r => r.orderId === order.id && !['已执行','已驳回'].includes(r.status))) return '请先处理完待审核项后再合并';
@@ -172,7 +172,7 @@ export function moveRoomOrder(s, action, data, execution = {mode:'demo'}) {
   if (!data || Object.keys(data).length !== 2 || typeof data.order !== 'string' || typeof data.targetRoom !== 'string') throw new BusinessRejection('请选择有效的目标房间');
   const order = s.orders.find(o => o.id === data.order), from = s.rooms.find(r => r.id === order?.room), to = s.rooms.find(r => r.id === data.targetRoom);
   if (!order || order.kind !== 'room' || order.status !== '营业中' || order.cancellation || !from || from.status !== '营业中' || from.order !== order.id || !to || from === to || s.rooms.filter(r=>r.order===order.id).length!==1) throw new BusinessRejection('源房账单或目标房间已变化');
-  if (order.deviceWorkflowId || order.deviceControl?.mode === 'required') throw new BusinessRejection('设备绑定房间暂不能转房或合并');
+  if ((order.deviceWorkflowId||order.deviceControl?.mode==='required')&&!(context&&execution.deviceMoveVerified===true)) throw new BusinessRejection('唱机控制尚未核对，请稍后转房或合并');
   const at = context?.dbNow ?? s.clock, actor = context?.principalId ?? s.user;
   if (!merging) {
     if (to.status !== '空闲' || to.order !== null || pendingRoomIssueReview(s,to.id)) throw new BusinessRejection('只能转入空闲房间');
@@ -181,7 +181,7 @@ export function moveRoomOrder(s, action, data, execution = {mode:'demo'}) {
   } else {
     const target = s.orders.find(o=>o.id===to.order);
     if (to.status !== '营业中' || !target || target.room !== to.id || s.rooms.filter(r=>r.order===target.id).length!==1) throw new BusinessRejection('只能合并到营业中房间');
-    const blocker = roomMergeBlocker(s,order) || roomMergeBlocker(s,target); if (blocker) throw new BusinessRejection(blocker);
+    const blocker = roomMergeBlocker(s,order,context&&execution.deviceMoveVerified===true) || roomMergeBlocker(s,target,context&&execution.deviceMoveVerified===true); if (blocker) throw new BusinessRejection(blocker);
     if (context && (!/^\d{4}-\d{2}-\d{2}$/.test(order.businessDate??'') || !Number.isFinite(Date.parse(order.businessDate+'T00:00:00Z')) || new Date(order.businessDate+'T00:00:00Z').toISOString().slice(0,10)!==order.businessDate || order.businessDate !== target.businessDate || order.businessDayRuleVersion!==BUSINESS_DAY_POLICY.version || order.businessDayRuleVersion !== target.businessDayRuleVersion || !order.businessTimeZone || order.businessTimeZone !== target.businessTimeZone)) throw new BusinessRejection('不同营业日或营业日无法核对的账单暂不能合并');
     mergedOrderAncestors(s,order);mergedOrderAncestors(s,target);
     for(const o of [order,target]) if((s.financialRequests||[]).some(r=>r.orderId===o.id&&!o.payments.some(p=>p.paymentId===r.originalPaymentId))) throw new BusinessRejection('付款申请关联无法核对');

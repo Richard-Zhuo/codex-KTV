@@ -86,3 +86,23 @@ test('production destructive fixture guards run before any SQL',async()=>{
     assert.equal(sql,0);
   }finally{for(const [key,value] of Object.entries(saved)){if(value===undefined)delete process.env[key];else process.env[key]=value;}}
 });
+
+test('explicit live gate requires required mode and a scoped production gateway, without remote calls',async()=>{
+ const {createProductionKtvSkyGateway,validKtvSkyCredentials}=await import('../devices/ktvsky-gateway.js');
+ assert.throws(()=>validateProductionConfig({...env,KTVSKY_LIVE_CONTROL_ENABLED:'true'}));
+ assert.equal(validateProductionConfig({...env,DEVICE_CONTROL_MODE:'required',KTVSKY_LIVE_CONTROL_ENABLED:'true'}).liveControlEnabled,true);
+ assert.equal(validKtvSkyCredentials({telno:'synthetic',password:'synthetic'}),false);
+ assert.throws(()=>createProductionKtvSkyGateway({telno:'synthetic',password:'synthetic'}));
+ const gateway=createProductionKtvSkyGateway({telno:'synthetic',password:'synthetic',storeId:'123'});assert.equal(gateway.productionEnabled,true);assert.equal(gateway.testOnly,false);
+ await assert.rejects(gateway.openRoom({provider:'ktvsky',externalDeviceId:'synthetic',workflowId:'synthetic',stepId:'synthetic',countdownSeconds:60,targetEndAt:'2026-10-08T10:00:00Z'}),{code:'SAFE_VALIDATION_REQUIRED'});
+});
+
+test('required live readiness rejects each missing or unconfirmed mapping and missing credential field',async()=>{
+ const {deviceReadinessBlockers}=await import('./readiness.js');
+ const config={deviceControlMode:'required',liveControlEnabled:true,timeZone:'Asia/Shanghai'},credential={telno:'synthetic',password:'synthetic',storeId:'123'},rooms=[{id:'V01'}];
+ const mapping={internal_room_id:'V01',provider:'ktvsky',external_device_id:'synthetic-device',enabled:1};
+ const fact={internalRoomId:'V01',provider:'ktvsky',externalDeviceId:'synthetic-device',enabled:true,source:'human-confirmed'};
+ const good=mappingReadiness(rooms,[mapping],[fact],true);assert.deepEqual(deviceReadinessBlockers(config,credential,good),[]);
+ for(const key of Object.keys(credential))assert.ok(deviceReadinessBlockers(config,{...credential,[key]:''},good).length);
+ for(const [rows,facts] of [[[],[fact]],[[mapping],[]],[[{...mapping,enabled:0}],[fact]],[[{...mapping,provider:'fake'}],[{...fact,provider:'fake'}]]])assert.ok(deviceReadinessBlockers(config,credential,mappingReadiness(rooms,rows,facts,true)).length);
+});

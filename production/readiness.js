@@ -1,3 +1,4 @@
+import { validKtvSkyCredentials } from '../devices/ktvsky-gateway.js';
 import { randomUUID } from 'node:crypto';
 import { PRICE_CATEGORIES, pricedSaleOptions } from '../catalog-pricing.js';
 import { DAY_PRICE_PLAN } from '../shared/business-session.js';
@@ -40,13 +41,19 @@ export function catalogReadiness(state) {
 export function mappingReadiness(rooms,mappings,confirmations,required=false) {
   const checklist=rooms.map(room=>{
     const m=mappings.find(m=>m.internal_room_id===room.id);
-    const confirmed=m&&confirmations.some(c=>c.internalRoomId===room.id&&c.provider===m.provider&&c.externalDeviceId===m.external_device_id&&c.enabled===Boolean(m.enabled)&&c.source==='human-confirmed');
+    const confirmed=m&&m.provider==='ktvsky'&&typeof m.external_device_id==='string'&&m.external_device_id.trim()===m.external_device_id&&m.external_device_id.length>0&&mappings.filter(x=>x.provider===m.provider&&x.external_device_id===m.external_device_id).length===1&&confirmations.some(c=>c.internalRoomId===room.id&&c.provider===m.provider&&c.externalDeviceId===m.external_device_id&&c.enabled===(Number(m.enabled)===1)&&c.source==='human-confirmed');
     return {internalRoomId:room.id,provider:m?.provider??null,deviceSuffix:m?.external_device_id?.slice(-4)??null,
-      enabled:Boolean(m?.enabled),confirmed:Boolean(confirmed),status:!m?'UNMAPPED':!confirmed?'NEEDS_CONFIRMATION':!m.enabled?'CONFIRMED_DISABLED':'CONFIRMED_ENABLED'};
+      enabled:Number(m?.enabled)===1,confirmed:Boolean(confirmed),status:!m?'UNMAPPED':!confirmed?'NEEDS_CONFIRMATION':Number(m.enabled)!==1?'CONFIRMED_DISABLED':'CONFIRMED_ENABLED'};
   });
   return {checklist,blockers:required?checklist.filter(r=>!r.enabled||!r.confirmed).map(r=>({code:'ROOM_MAPPING_REQUIRED',internalRoomId:r.internalRoomId})):[]};
 }
-export async function readProductionReadiness({pool,config,credentialFile}) {
+export function deviceReadinessBlockers(config,ktvsky,mapping){
+  const blockers=[...mapping.blockers];
+  if(config.deviceControlMode==='required'&&!config.liveControlEnabled)blockers.push({code:'DEVICE_REQUIRED_PROVIDER_PRODUCTION_DISABLED'});
+  if(config.liveControlEnabled&&(!validKtvSkyCredentials(ktvsky)||config.timeZone!=='Asia/Shanghai'||config.deviceControlMode!=='required'))blockers.push({code:'DEVICE_PROVIDER_CONFIGURATION_REQUIRED'});
+  return blockers;
+}
+export async function readProductionReadiness({pool,config,credentialFile,ktvsky}) {
   const connection=await pool.getConnection();
   try {
     const schema=await validateSchema(connection,config.database);
@@ -81,18 +88,17 @@ export async function readProductionReadiness({pool,config,credentialFile}) {
     const reviewedIdentities=facts.filter(e=>e.facts.source==='identity-bootstrap').flatMap(e=>e.facts.identities??[]);
     const confirmations=facts.flatMap(e=>e.facts.mappings??[]);
     const catalog=catalogReadiness(state),mapping=mappingReadiness(state.rooms,mappings,confirmations,config.deviceControlMode==='required');
-    const blockers=[...catalog.blockers,...mapping.blockers];
+    const blockers=[...catalog.blockers,...deviceReadinessBlockers(config,ktvsky,mapping)];
     if(!ledgerInitialized)blockers.push({code:'LEDGER_NOT_INITIALIZED'});
     if(catalog.blockers.some(b=>b.code==='OPENING_INVENTORY_REQUIRED'))blockers.push({code:'INVENTORY_NOT_INITIALIZED'});
     if(!reviewedIdentities.length||!identities.some(i=>i.employee_enabled===1))blockers.push({code:'PRODUCTION_IDENTITIES_REQUIRED'});
     if(identities.some(i=>i.employee_enabled!==1||!reviewedIdentities.some(r=>r.principalId===i.principal_id&&r.employeeId===i.employee_id)))blockers.push({code:'UNREVIEWED_ACTIVE_ACCOUNT'});
-    if(config.deviceControlMode==='required')blockers.push({code:'DEVICE_REQUIRED_PROVIDER_PRODUCTION_DISABLED'});
     if(credentialFile) {
       const secret=await readExternalSecret(credentialFile);
       exact(secret,['telno','password']);text(secret.telno);text(secret.password,1024);
     }
     return {ready:blockers.length===0,database:config.database,storeId:config.storeId,ledgerId:config.ledgerId,
-      schema,revision:head?.revision??null,config,catalog,mapping,providerCredentialsPresent:Boolean(credentialFile),blockers};
+      schema,revision:head?.revision??null,config,catalog,mapping,providerCredentialsPresent:Boolean(credentialFile)||validKtvSkyCredentials(ktvsky),blockers};
   }finally{connection.release();}
 }
 export function productionApiGate(api,readiness,{logger=console,start=()=>{}}={}) {

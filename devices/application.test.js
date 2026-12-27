@@ -255,3 +255,28 @@ for(const step of ['CLOSE','OPEN'])test('shutdown fences unsent '+step+' after a
  const running=advance(f,record);await began;accepting=false;release();record=await running;
  assert.equal(mutations(f).length,count);assert.equal(record.status,'DEVICE_UNKNOWN');assert.equal(record.inFlight,null);
 });
+
+test('非营业时段自选下午场与晚场使用所选场次的真实截止时间',async()=>{
+ const {roomOpeningSessionFor}=await import('../shared/business-session.js');
+ for(const [selection,end,seconds] of [['afternoon','2026-10-08T10:00:00.000Z',42720],['night','2026-10-08T18:00:00.000Z',71520]]){
+  const f=fixture({open:false}),now='2026-10-07T22:08:00.000000Z';f.setClock(now);f.head.state.orders[0].businessSession=roomOpeningSessionFor(now,{timeZone:'Asia/Shanghai',selection});
+  const r=await finish(f,await start(f));assert.equal(r.status,'ACTIVE');assert.equal(mutations(f).at(-1).targetEndAt,end);assert.equal(mutations(f).at(-1).countdownSeconds,seconds);
+ }
+});
+
+test('回环真实适配器与工作流：离线恢复、先关再开、真实剩余秒数核验',async t=>{
+ const {providerFixture}=await import('../test-support/ktvsky-provider-fixture.js');
+ const f=fixture(),provider=await providerFixture(t,{gatewayOptions:{enabled:true,mutationPolicy:()=>true,now:()=>Date.parse('2026-10-08T07:00:00Z')}});
+ // Test-only loopback adapter, no production real network. Use the fixture's transactional head/clock.
+ provider.state.alive=0;provider.state.status=1;
+ const gateway={testOnly:true,...Object.fromEntries(['ensureSession','getRoomStatus','closeRoom','openRoom','queryRoomState'].map(k=>[k,provider.gateway[k].bind(provider.gateway)]))};
+ const app=createRoomControlApplication({store:f.store,gateway,mappings:[{internalRoomId:'V01',provider:'ktvsky',externalDeviceId:'synthetic-device',enabled:true}],allowTestGateway:true,timeoutMs:1000,leaseMs:3000});
+ let r=await app.start(f.command,f.credential);const id=r.id;r=await app.advance(id,f.credential);assert.equal(r.status,'DEVICE_OFFLINE_WAIT');assert.equal(provider.requests.filter(x=>x.path==='/h5/mac_control').length,0);
+ provider.state.alive=1;for(let i=0;i<8&&r.status!=='ACTIVE';i++)r=await app.advance(id,f.credential);
+ assert.equal(r.status,'ACTIVE');assert.equal(r.id,id);assert.deepEqual(provider.requests.filter(x=>x.path==='/h5/mac_control').map(x=>[x.body.status,x.body.opentime??null]),[[0,null],[1,10800]]);
+});
+
+test('重复离线轮询保留首次时间与次数，不持续膨胀工作流 JSON',async()=>{
+ const f=fixture({online:false});let r=await start(f);for(let i=0;i<100;i++)r=await advance(f,r);
+ assert.equal(r.status,'DEVICE_OFFLINE_WAIT');assert.equal(r.events.at(-1).repeatCount,100);assert.ok(r.events.length<=4);assert.ok(r.offlineSince);assert.equal(mutations(f).length,0);
+});

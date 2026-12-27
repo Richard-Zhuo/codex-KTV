@@ -66,7 +66,7 @@ export class LedgerCommitOutcomeUnknown extends Error {
   }
 }
 
-export function createMySqlLedgerStore({ pool, ledgerId, database, bindSessionRevalidation, bindEmployeeResolver, bindVoucherRedemptions, deviceControlMode = 'disabled', bindRecoveryGuard }) {
+export function createMySqlLedgerStore({ pool, ledgerId, database, bindSessionRevalidation, bindEmployeeResolver, bindVoucherRedemptions, deviceControlMode = 'disabled', bindRecoveryGuard, requireConfirmedMapping=false }) {
   if (!['disabled','required'].includes(deviceControlMode)) throw TypeError('Invalid device control mode');
   if (typeof pool?.getConnection !== 'function' || typeof ledgerId !== 'string' ||
       !ledgerId || ledgerId.trim() !== ledgerId || ledgerId.length > 64 ||
@@ -199,7 +199,7 @@ export function createMySqlLedgerStore({ pool, ledgerId, database, bindSessionRe
         if (typeof port?.lockForOpen !== 'function' || typeof port?.linkToOrder !== 'function') throw TypeError('同事务 voucher binding port 无效');
         transaction.voucherBinding = port;
       }
-      transaction.roomControl = bindRoomControl(connection, database, ledgerId);
+      transaction.roomControl = bindRoomControl(connection, database, ledgerId,{requireConfirmedMapping});
       const response = await work(transaction);
       if (!proposed) {
         await connection.rollback();

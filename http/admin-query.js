@@ -23,6 +23,7 @@ export function projectAdminOperations(raw) {
   monitoring:choice(raw?.monitoring,['AVAILABLE','DEGRADED']),
   backup:{lastSuccessAt:safeTime(b?.lastSuccessAt),lastFailureAt:safeTime(b?.lastFailureAt),lastResult:choice(b?.lastResult,['SUCCESS','FAILURE','NOT_OBSERVED']),overdue:typeof b?.overdue==='boolean'?b.overdue:null,consecutiveFailures:count(b?.consecutiveFailures),schedule:{state:choice(b?.schedule?.state,['DISABLED','ERROR','WAITING','TRIGGERED','RUNNING','VERIFIED','FAILED','TIMED_OUT','SKIPPED','STOPPED']),missedCount:count(b?.schedule?.missedCount)}},
   productionOffsite:{lastAttemptAt:safeTime(c?.lastAttempt?.attemptedAt),lastResult:choice(c?.lastAttempt?.code,['OFFSITE_VERIFIED','OFFSITE_FAILED']),lastSuccessAt:safeTime(c?.latestVerified?.attemptedAt),overdue: c?.lastAttempt&&typeof c.overdue==='boolean'?c.overdue:null,consecutiveFailures:count(c?.consecutiveFailures)},
+  deviceControl:{enabled:typeof raw?.deviceControl?.enabled==='boolean'?raw.deviceControl.enabled:null,mapped:count(raw?.deviceControl?.mapped),total:count(raw?.deviceControl?.total)},
   criticalIncidents:count(raw?.criticalIncidents),
   incidents:rows(raw?.incidents).filter(i=>Object.hasOwn(EVENTS,i.code)&&['OPEN','RESOLVED'].includes(i.state)).map(i=>({code:i.code,state:i.state,openedAt:safeTime(i.openedAt),resolvedAt:safeTime(i.resolvedAt),message:EVENTS[i.code].message,action:EVENTS[i.code].action}))
  };

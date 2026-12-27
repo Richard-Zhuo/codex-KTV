@@ -90,13 +90,13 @@ export async function testOpenDevice({t,pool,auth,seed,inspect,roster,employeeSt
  });
  await t.test('Stage4C offline WAIT survives restart, same order and workflow, server worker needs no employee session',async()=>{
   const f=await make({online:false});const other=mysql.createPool(poolOptions);
-  try{await f.open();await f.runtime.worker.tick();assert.equal((await progress(f)).businessState,'WAITING_DEVICE');assert.equal(f.mutations().length,0);
+  try{await f.open();await f.runtime.worker.tick();assert.equal((await progress(f)).businessState,'WAITING_DEVICE');assert.equal((await progress(f)).status,'营业中');assert.equal(f.mutations().length,0);
    const once=await facts(f);await f.runtime.stop();f.runtime=f.runtimeFor(other);
    await f.runtime.worker.tick();assert.equal((await progress(f)).businessState,'WAITING_DEVICE');
-   const sale=await f.request('/api/v1/commands/sale',{...f.session,body:{operationKey:'sale-before-ready',expectedRevision:1,payload:{order:(await inspect(f.ledgerId)).head.state.orders.at(-1).id,creditedEmployeeId:(await inspect(f.ledgerId)).head.state.orders.at(-1).creditedEmployeeId,items:[]}}});
-   assert.equal(sale.body.error.code,'business_rejection');
+   const sale=await f.request('/api/v1/commands/sale',{...f.session,body:{operationKey:'sale-before-ready',expectedRevision:1,payload:{order:(await inspect(f.ledgerId)).head.state.orders.at(-1).id,creditedEmployeeId:(await inspect(f.ledgerId)).head.state.orders.at(-1).creditedEmployeeId,items:[{product:'bw',spec:'half',count:1}]}}});
+   assert.equal(sale.status,200);const withSale=await facts(f);assert.equal(withSale.orders,once.orders);assert.equal(withSale.workflows,once.workflows);assert.equal(withSale.stock,once.stock-6);
    f.gateway.room.online=true;f.runtime.start();for(let n=0;n<50&&(await progress(f)).businessState!=='ACTIVE';n++)await new Promise(r=>setTimeout(r,50));
-   assert.equal((await progress(f)).businessState,'ACTIVE');assert.deepEqual(await facts(f),once);assert.equal(f.mutations().length,1);
+   assert.equal((await progress(f)).businessState,'ACTIVE');assert.deepEqual(await facts(f),withSale);assert.equal(f.mutations().length,1);
   }finally{await f.close();await other.end();}
  });
  await t.test('Stage4C verification-pending restart is query-only; elapsed remaining seconds confirms without exact target echo',async()=>{
