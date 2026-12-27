@@ -120,14 +120,18 @@ test('existing mixed-case grants are stored verbatim without accepting invented 
 
 test('老板重置其他员工密码，在同一事务认证、哈希、撤销会话并审计',async()=>{
  const actor='00000000-0000-4000-8000-000000000001',target='00000000-0000-4000-8000-000000000002',employee='00000000-0000-4000-8000-000000000003',session='00000000-0000-4000-8000-000000000004';
- const tokenDigest=Buffer.alloc(32,1),events=[],revoked=[];let credential,owner=false;
+ const tokenDigest=Buffer.alloc(32,1),events=[],revoked=[];let credential,owner=false,identity=false;
  const tx={locateSessionByDigest:async()=>({principalId:actor,sessionId:session}),lockAccount:async id=>({principalId:id,enabled:true,credentialVersion:'1',policyAttributesConfigured:true}),lockSessionById:async()=>({principalId:actor,sessionId:session,tokenDigest,credentialVersion:'1',revoked:false,idleExpiresAt:'2026-12-27T00:00:00.000000Z',absoluteExpiresAt:'2026-12-27T00:00:00.000000Z'}),
- listGrants:async()=>['backend.view'],listPolicyAttributes:async()=>owner?['rounding.self.excess']:[],readDbNow:async()=> '2026-12-26T00:00:00.000000Z',locateEmployeeAccount:async()=>target,lockEmployeeAccount:async(e,p)=>e===employee&&p===target,findSessionByDigestForUpdate:async()=>({principalId:target,sessionId:'old-one',revoked:revoked.includes('old-one'),enabled:true,idleValid:true,absoluteValid:true,sessionVersion:'1',accountVersion:credential?'2':'1'}),listUnrevokedSessions:async()=>['old-one','old-two'],replaceCredential:async(id,value)=>{assert.equal(id,target);credential=value;},revokeSession:async id=>{revoked.push(id);return true;},appendEvent:async event=>events.push(event)};
+ listGrants:async()=>identity?['backend.view','identity.manage']:['backend.view'],lockEmployeeStatus:async()=>({employeeId:employee,enabled:true}),listPolicyAttributes:async()=>owner?['rounding.self.excess']:[],readDbNow:async()=> '2026-12-26T00:00:00.000000Z',locateEmployeeAccount:async()=>target,lockEmployeeAccount:async(e,p)=>e===employee&&p===target,findSessionByDigestForUpdate:async()=>({principalId:target,sessionId:'old-one',revoked:revoked.includes('old-one'),enabled:true,idleValid:true,absoluteValid:true,sessionVersion:'1',accountVersion:credential?'2':'1'}),listUnrevokedSessions:async()=>['old-one','old-two'],replaceCredential:async(id,value)=>{assert.equal(id,target);credential=value;},revokeSession:async id=>{revoked.push(id);return true;},appendEvent:async event=>events.push(event)};
  const service=createAuthService({store:{runTransaction:fn=>fn(tx)},rateLimiter:createMemoryLoginRateLimiter()});
  await assert.rejects(service.resetEmployeePassword({employeeId:employee,newPassword:'synthetic-new-password'},{tokenDigest}));assert.equal(credential,undefined);assert.deepEqual(revoked,[]);
  owner=true;assert.deepEqual(await service.resetEmployeePassword({employeeId:employee,newPassword:'synthetic-new-password'},{tokenDigest}),{ok:true});
  assert.equal(await verifyPassword('synthetic-new-password',credential),true);assert.equal(await verifyPassword('synthetic-old-password',credential),false);assert.deepEqual(revoked,['old-one','old-two']);assert.equal(await service.authenticateSession(issueSessionToken().token),null);
  assert.deepEqual(events.at(-1),{principalId:target,sessionId:session,eventType:'credential-rotated',reasonCode:'owner-password-reset'});assert.ok(!JSON.stringify(events).includes('synthetic-new-password'));
+ await assert.rejects(service.resetAdminEmployeePassword({targetPrincipalId:target,newPassword:'synthetic-admin-password'},{tokenDigest}));
+ identity=true;await service.resetAdminEmployeePassword({targetPrincipalId:target,newPassword:'synthetic-admin-password'},{tokenDigest});
+ assert.equal(await verifyPassword('synthetic-admin-password',credential),true);
+ assert.doesNotMatch(JSON.stringify(events),/synthetic-admin-password/);
 });
 
 
@@ -169,4 +173,31 @@ test('后台权限原子同步：白名单、事务内授权、自锁、实时�
  data.grants[actor]=['backend.view'];await assert.rejects(save(body),error=>error.reason==='identity-management-required');
  data.grants[actor]=['identity.manage'];await assert.rejects(save(body),error=>error.reason==='identity-management-required');
  data.grants[actor]=['backend.view','identity.manage'];revoked=true;await assert.rejects(save(body),error=>error.reason==='identity-management-required');
+});
+
+
+test('后台账号状态事务：停用同步名册、推进版本、撤销会话、授权不变、启用及防自锁',async()=>{
+ const actor='00000000-0000-4000-8000-000000000002',target='00000000-0000-4000-8000-000000000001',digest=Buffer.alloc(32,7);
+ let data={enabled:true,employee:true,version:1,sessions:['old-a','old-b'],events:[],grants:['room.open']},rights=['backend.view','identity.manage'],linked=true,failAudit=false,locks=[];
+ const store={async runTransaction(work){const before=structuredClone(data);const tx={
+  locateSessionByDigest:async()=>({principalId:actor,sessionId:'actor-session'}),
+  lockAccount:async id=>{locks.push(id);return {principalId:id,enabled:id===actor||data.enabled,credentialVersion:id===actor?'1':String(data.version),policyAttributesConfigured:true};},
+  lockSessionById:async()=>({principalId:actor,sessionId:'actor-session',tokenDigest:digest,credentialVersion:'1',revoked:false,idleExpiresAt:'2099-01-01T00:00:00.000000Z',absoluteExpiresAt:'2099-01-02T00:00:00.000000Z'}),
+  listGrants:async id=>id===actor?rights:data.grants,listPolicyAttributes:async()=>['rounding.self.excess'],readDbNow:async()=> '2026-12-27T00:00:00.000000Z',
+  lockEmployeeStatus:async()=>linked?{employeeId:'employee',enabled:data.employee}:null,
+  listUnrevokedSessions:async()=>[...data.sessions],setAccountEnabled:async(id,enabled)=>{assert.equal(id,target);data.enabled=enabled;if(!enabled)data.version++;},
+  setEmployeeEnabled:async(id,enabled)=>{assert.equal(id,'employee');data.employee=enabled;},
+  revokeSession:async id=>{data.sessions=data.sessions.filter(s=>s!==id);return true;},
+  appendEvent:async e=>{data.events.push(e);if(failAudit&&e.eventType==='account-disabled')throw Error('audit failed');},
+  findSessionByDigestForUpdate:async()=>({principalId:target,sessionId:'old-a',revoked:!data.sessions.includes('old-a'),enabled:data.enabled,idleValid:true,absoluteValid:true,sessionVersion:'1',accountVersion:String(data.version)})
+ };try{return await work(tx);}catch(e){data=before;throw e;}}};
+ const auth=createAuthService({store,rateLimiter:createMemoryLoginRateLimiter()});
+ const save=(enabled,id=target)=>auth.setEmployeeAccountStatus({targetPrincipalId:id,enabled},{tokenDigest:digest});
+ for(const grants of [['backend.view'],['identity.manage']]){rights=grants;await assert.rejects(save(false),e=>e.reason==='identity-management-required');}
+ rights=['backend.view','identity.manage'];await assert.rejects(save(false,actor),e=>e.reason==='self-lockout');
+ linked=false;await assert.rejects(save(false),e=>e.reason==='unlinked-employee');linked=true;
+ const before=structuredClone(data);failAudit=true;await assert.rejects(save(false),/audit failed/);assert.deepEqual(data,before);
+ locks=[];failAudit=false;await save(false);assert.deepEqual(locks.slice(0,2),[target,actor]);assert.equal(data.enabled,false);assert.equal(data.employee,false);assert.equal(data.version,2);assert.deepEqual(data.sessions,[]);
+ assert.equal(await auth.authenticateSession(issueSessionToken().token),null);assert.equal(data.events.at(-1).reasonCode,'admin-account-disabled');
+ await save(true);assert.equal(data.enabled,true);assert.equal(data.employee,true);assert.equal(data.version,2);assert.deepEqual(data.grants,['room.open']);assert.equal(await auth.authenticateSession(issueSessionToken().token),null);assert.equal(data.events.at(-1).reasonCode,'admin-account-enabled');
 });

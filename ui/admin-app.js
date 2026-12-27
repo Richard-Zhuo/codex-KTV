@@ -28,6 +28,7 @@ export function mountAdminApp({
   readManagementForm = form => new FormData(form),
   journal = createPendingCommandJournal(),
   randomUUID = () => crypto.randomUUID(),
+  confirmAccountAction = message => globalThis.window?.confirm?.(message) ?? false,
   confirmLogout = message => globalThis.window?.confirm?.(message) ?? false,
   modal = globalThis.document?.querySelector('#admin-modal')
 } = {}) {
@@ -95,15 +96,22 @@ export function mountAdminApp({
           const index=Number(form.dataset.permissionIndex);
           const employee=model.snapshot.view.permissionManagement?.[index];
           if (!employee?.principalId || !Number.isSafeInteger(index) || index<0) return;
+          const managementAction=event.submitter?.dataset?.managementAction;
+          if(managementAction==='status'&&employee.principalId===model.session.principalId)return;
+          if(managementAction==='reset'&&(!model.snapshot.view.canResetEmployeePassword||!employee.enabled||employee.principalId===model.session.principalId))return;
+          if(managementAction==='reset'&&!String(fields.get('newPassword')??''))throw new HttpApiError('invalid_input',400);
+          if(managementAction&&!confirmAccountAction(managementAction==='status'?(employee.enabled?'确认停用该员工账号？旧会话将立即失效。':'确认启用该员工账号？'):'确认重置该员工密码？旧会话将立即失效。'))return;
           const permissionIds=fields.getAll('permissionIds');
           // Disabled self-lockout checkboxes are intentionally not submitted by FormData.
           if(employee.principalId===model.session.principalId) for(const id of ['backend.view','identity.manage']) if(!permissionIds.includes(id))permissionIds.push(id);
           permissionBusy=true;
           display(model);
           try {
-            const result=await api.saveEmployeePermissions({targetPrincipalId:employee.principalId,permissionIds,policyAttributeIds:fields.getAll('policyAttributeIds')});
+            const result=managementAction==='status'?await api.setEmployeeAccountStatus({targetPrincipalId:employee.principalId,enabled:!employee.enabled}):
+              managementAction==='reset'?await api.resetAdminEmployeePassword({targetPrincipalId:employee.principalId,newPassword:String(fields.get('newPassword'))}):
+              await api.saveEmployeePermissions({targetPrincipalId:employee.principalId,permissionIds,policyAttributeIds:fields.getAll('policyAttributeIds')});
             if(result?.ok!==true)throw new HttpApiError('internal_error',200);
-            permissionSaved=true;
+            permissionSaved=managementAction==='status'?'账号状态已更新':managementAction==='reset'?'密码已重置':true;
           } finally {
             // Even an unknown transport outcome requires a fresh server read before new writes.
             try { await state.reconnect(); } finally { permissionBusy=false; }

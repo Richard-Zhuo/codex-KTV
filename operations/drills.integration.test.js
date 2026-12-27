@@ -39,7 +39,7 @@ test('Stage5D A/C: real MySQL disconnect, dedup, forced native-host restart, ori
   const alerts=(await readFile(join(f.logs,'synthetic-alerts.jsonl'),'utf8')).trim().split('\n').map(JSON.parse);
   await waitFor(async()=>{const a=(await readFile(join(f.logs,'synthetic-alerts.jsonl'),'utf8')).trim().split('\n').map(JSON.parse);return a.some(e=>e.incidentId===opened.incidentId&&e.transition==='RESOLVED');});
   assert.equal(alerts.filter(a=>a.incidentId===opened.incidentId&&a.transition==='OPEN').length,1);
-  const admin=(await f.request('/api/v1/admin/snapshot',{headers})).json();assert.ok(admin.view.operations.incidents.some(i=>i.incidentId===opened.incidentId&&i.state==='RESOLVED'));assert.equal(before.view.operations,undefined);
+  const admin=(await f.request('/api/v1/admin/snapshot',{headers})).json();assert.ok(admin.view.operations.incidents.some(i=>i.code===opened.type&&i.state==='RESOLVED'&&i.openedAt===opened.openedAt));assert.equal(before.view.operations,undefined);
   await f.connection.execute('DELETE FROM auth_grants WHERE principal_id=? AND permission_id=?',[f.people[0].principalId,'backend.view']);assert.equal((await f.request('/api/v1/admin/snapshot',{headers})).status,403);assert.equal((await f.request('/api/v1/store/snapshot',{headers})).json().view.operations,undefined);
  }finally{if(locked)await f.setup.query('ALTER USER ?@? ACCOUNT UNLOCK',[user,'127.0.0.1']);}
 }));

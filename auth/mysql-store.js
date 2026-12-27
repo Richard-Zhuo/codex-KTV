@@ -64,6 +64,18 @@ export function createMySqlAuthStore({ pool, database, bindRecoveryGuard }) {
       const [[row]]=await connection.execute('SELECT principal_id,enabled FROM '+quote+database+quote+'.'+quote+'employees'+quote+' WHERE employee_id=? FOR UPDATE',[employeeId]);
       return row?.enabled===1 && row.principal_id===principalId;
     },
+    async lockEmployeeStatus(principalId) {
+      const [[row]]=await connection.execute('SELECT employee_id,principal_id,enabled FROM '+quote+database+quote+'.'+quote+'employees'+quote+' WHERE principal_id=? FOR UPDATE',[principalId]);
+      return row?.principal_id===principalId?{employeeId:row.employee_id,enabled:row.enabled===1}:null;
+    },
+    async setEmployeeEnabled(employeeId, enabled) {
+      const [result]=await connection.execute('UPDATE '+quote+database+quote+'.'+quote+'employees'+quote+' SET enabled=?,updated_at=UTC_TIMESTAMP(6) WHERE employee_id=?',[Number(enabled),employeeId]);
+      if(result.affectedRows!==1)throw Error('员工状态更新失败');
+    },
+    async setAccountEnabled(principalId, enabled) {
+      const [result]=await connection.execute('UPDATE '+accounts+' SET enabled=?,disabled_at='+ (enabled?'NULL':'UTC_TIMESTAMP(6)')+(enabled?'':',credential_version=credential_version+1')+' WHERE principal_id=?',[Number(enabled),principalId]);
+      if(result.affectedRows!==1)throw Error('账号状态更新失败');
+    },
     async lockEmployeeForPermissionManagement(principalId) {
       const [[row]] = await connection.execute('SELECT principal_id FROM '+quote+database+quote+'.'+quote+'employees'+quote+' WHERE principal_id=? FOR UPDATE',[principalId]);
       return row?.principal_id === principalId;

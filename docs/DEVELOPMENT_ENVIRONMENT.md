@@ -1,3 +1,7 @@
+## 后台离岗管控验证
+
+定向复验覆盖 auth、employees、http、ui、operations 的相关测试及发行包守卫。账号启停与审计真实持久化用例位于 `employees/mysql-roster.integration.test.js`，仅在专用空白 TEST 库运行。真实 HTTPS 及运维 TLS 用例需要沙箱外证书工具。
+
 ## 2026-12-27 正式管理后台定向复验
 
 运行 `node --test entry.test.js ui/admin-entry.test.js ui/admin-approval-flow.test.js http/admin-query.test.js http/auth.test.js auth/auth.test.js auth/session-revalidation.test.js employees/mysql-roster-read.test.js ui/report-polish.test.js shared/release-allowlist.test.js`。真实权限持久化复验使用专用 `jbhh_ktv_test` 的 `employees/mysql-roster.integration.test.js`，不得连接生产库。HTTPS 真实测试 `production/http-security.test.js` 需可启动系统证书工具的环境。

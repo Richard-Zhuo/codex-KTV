@@ -1,3 +1,7 @@
+## 后台账号状态与敏感审计
+
+账号状态变更复用 auth 事务，先按 principal 排序锁账号再复核会话和员工关联。现有 auth_events CHECK 无 account-enabled，使用 account-disabled 事件类别配合明确 reason_code admin-account-enabled/admin-account-disabled 表示后台状态变更；不得仅按 event_type 判断启停。两类事件继续以目标 principal 与操作者 session 建立关联。审计读侧只投影白名单字段、真实账本事实，不从凭据表读取，也不猜测缺失历史操作者。备份观测沿用现有状态 JSON，历史缺失计数保持未知，验证成功后归零。
+
 ## 后台权限管理事务边界
 
 `POST /api/v1/admin/permissions` 先校验会话、同源、CSRF 和双权限，再在事务内按 principal ID 排序锁定操作者与目标账号、重新验证会话及实际授权，锁定员工关联后同步权限与四项明确策略属性。禁止本人失去 backend.view 或 identity.manage。普通 grant 变动审计通过目标 principal、操作者 session 和 reason_code 中的具体权限关联；策略属性审计使用原 actor_principal_id、policy_attribute_id 列。任何写入或审计失败整笔回滚。授权在下一次服务端会话复核读取实时表，不改变现有会话凭据版本。

@@ -57,3 +57,12 @@ test('后台名册含停用和未关联员工，只有授权管理读取具体�
  assert.deepEqual(full[0].permissionIds,['room.open']);assert.deepEqual(full[0].policyAttributeIds,['credit.approval.manager']);assert.deepEqual(full[1].permissionIds,[]);
  assert.ok(queries.some(q=>q.includes('LEFT JOIN')));
 });
+
+
+test('审计读取限于现有两类事件表，分别最多50条且不读取凭据',async()=>{
+ const store=createMySqlEmployeeStore({pool:{getConnection(){assert.fail('caller transaction only');}},database:'jbhh_ktv_test'});
+ const sql=[];
+ const connection={async query(){return [[{database_name:'jbhh_ktv_test'}]];},async execute(statement){sql.push(statement);return statement==='DO 0'?[{serverStatus:1}]:[[]];}};
+ assert.deepEqual(await store.listSensitiveAuditInTransaction(connection),[]);
+ assert.equal(sql.filter(s=>s.includes('LIMIT 50')).length,2);assert.match(sql[1],/auth_events/);assert.match(sql[2],/employee_events/);assert.doesNotMatch(sql.join(' '),/auth_credentials|derived_key|token_digest/);
+});

@@ -2,6 +2,8 @@ import { AuthorizationDenied, PERMISSION_IDS, assertTrustedExecutionContext } fr
 import { POLICY_ATTRIBUTE_IDS, authorizeReviewCommand, createTrustedPrincipal, createTrustedReviewFacts } from '../ledger/command-policy.js';
 
 import { total } from '../sales.js';
+import { EVENTS } from '../operations/contract.js';
+import { PERMISSION_DEFINITIONS } from '../shared/identity.js';
 
 const displayName = value => typeof value==='string' && value.trim() && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value : '员工姓名待核对';
 const rows = value => Array.isArray(value) ? value : [];
@@ -9,7 +11,55 @@ const pick = (value, fields) => Object.fromEntries(fields
   .filter(field => value?.[field] !== undefined)
   .map(field => [field, value[field]]));
 
-export function projectAdminSnapshot(head, context, {employees=[]}={}) {
+const safeTime=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/.test(value)&&Number.isFinite(Date.parse(value))?value:null;
+const count=value=>Number.isSafeInteger(value)&&value>=0?value:null;
+const choice=(value,allowed)=>allowed.includes(value)?value:null;
+export function projectAdminOperations(raw) {
+ const b=raw?.backup,c=raw?.productionOffsite;
+ return {
+  runtime:choice(raw?.runtime,['RUNNING','STARTING','STOPPING']),
+  ready:typeof raw?.ready==='boolean'?raw.ready:null,
+  database:choice(raw?.database,['AVAILABLE','UNAVAILABLE']),
+  monitoring:choice(raw?.monitoring,['AVAILABLE','DEGRADED']),
+  backup:{lastSuccessAt:safeTime(b?.lastSuccessAt),lastFailureAt:safeTime(b?.lastFailureAt),lastResult:choice(b?.lastResult,['SUCCESS','FAILURE','NOT_OBSERVED']),overdue:typeof b?.overdue==='boolean'?b.overdue:null,consecutiveFailures:count(b?.consecutiveFailures),schedule:{state:choice(b?.schedule?.state,['DISABLED','ERROR','WAITING','TRIGGERED','RUNNING','VERIFIED','FAILED','TIMED_OUT','SKIPPED','STOPPED']),missedCount:count(b?.schedule?.missedCount)}},
+  productionOffsite:{lastAttemptAt:safeTime(c?.lastAttempt?.attemptedAt),lastResult:choice(c?.lastAttempt?.code,['OFFSITE_VERIFIED','OFFSITE_FAILED']),lastSuccessAt:safeTime(c?.latestVerified?.attemptedAt),overdue: c?.lastAttempt&&typeof c.overdue==='boolean'?c.overdue:null,consecutiveFailures:count(c?.consecutiveFailures)},
+  criticalIncidents:count(raw?.criticalIncidents),
+  incidents:rows(raw?.incidents).filter(i=>Object.hasOwn(EVENTS,i.code)&&['OPEN','RESOLVED'].includes(i.state)).map(i=>({code:i.code,state:i.state,openedAt:safeTime(i.openedAt),resolvedAt:safeTime(i.resolvedAt),message:EVENTS[i.code].message,action:EVENTS[i.code].action}))
+ };
+}
+const authActions={'grant-added':'授予权限','grant-removed':'撤销权限','policy-attributes-configured':'配置审批资格','policy-attribute-granted':'授予审批资格','policy-attribute-revoked':'撤销审批资格','employee-disabled':'停用员工','principal-linked':'关联员工账号','principal-unlinked':'解除员工账号关联'};
+const policyNames={'rounding.self.excess':'超额抹零审批资格','expense.approval.boss':'大额报销审批资格','credit.approval.manager':'店长挂账审批资格','credit.approval.boss':'老板挂账审批资格'};
+export function projectSensitiveAudit(state,employees,source) {
+ const result=[];
+ const name=id=>displayName(employees.find(e=>id&&e.principalId===id)?.displayName);
+ const push=(time,action,actor,target,amount)=>{const valid=safeTime(time);if(valid)result.push({time:valid,action,actor:name(actor),target,...(Number.isSafeInteger(amount)&&amount>=0?{amount}:{})});};
+ for(const e of rows(source)){
+  let action=authActions[e.action],actor=e.actor;
+  if(e.action==='account-disabled')action=e.reason==='admin-account-enabled'?'启用员工账号':'停用员工账号';
+  if(e.action==='credential-rotated'){action=e.reason==='owner-password-reset'?'重置员工密码':e.reason==='self-password-change'?'本人修改密码':'修改或轮换密码'; if(!actor&&e.reason==='self-password-change')actor=e.target;}
+  if(!action)continue;
+  const target=e.targetName?displayName(e.targetName):name(e.target);
+  const label=PERMISSION_DEFINITIONS.find(p=>p.id===e.reason)?.label??(Object.hasOwn(policyNames,e.attribute)?policyNames[e.attribute]:null);
+  push(e.time,action,actor,label?target+' · '+label:target);
+ }
+ for(const order of rows(state.orders)){
+  if(order.mergedIntoOrderId)continue;
+  const target=order.kind==='retail'?'零售':/^V[0-9]{1,4}$/i.test(order.room??'')?order.room:'包间订单';
+  for(const record of [...rows(order.roundingHistory),order]){
+   const r=record.roundingReview;if(['已批准','已驳回'].includes(r?.status))push(r.decidedAt,r.status==='已批准'?'抹零审批通过':'抹零审批驳回',r.decidedByPrincipalId,target,r.amount);
+  }
+  for(const credit of [...rows(order.creditHistory),order.credit].filter(Boolean)){
+   if(['已批准','已驳回'].includes(credit.decisionStatus))push(credit.decisionAt,credit.decisionStatus==='已批准'?'挂账审批通过':'挂账审批驳回',credit.decidedByPrincipalId,target,credit.amount);
+   for(const r of rows(credit.repaymentRequests))if(['已批准','已驳回'].includes(r.status))push(r.decidedAt,r.status==='已批准'?'挂账回款审批通过':'挂账回款审批驳回',r.decidedByPrincipalId,target,r.amount);
+  }
+  for(const a of rows(order.financialAdjustments))if(['REFUND','PAYMENT_REVERSAL'].includes(a.kind))push(a.occurredAt,a.kind==='REFUND'?'退款':'付款冲正',a.actualActorPrincipalId,target,a.amount);
+  if(order.cancellation?.status==='CANCELLED')push(order.cancellation.occurredAt,'撤销订单',order.cancellation.actualActorPrincipalId,target,total(order));
+ }
+ for(const e of rows(state.expenses))if(['已审批','已驳回'].includes(e.status)&&e.amount>50000)push(e.approvedAt,e.status==='已审批'?'大额报销审批通过':'大额报销审批驳回',e.decidedByPrincipalId,'报销单',e.amount);
+ for(const e of rows(state.cashOutflows))push(e.occurredAt,'现金取出',e.actualActorPrincipalId,'现金抽屉',e.amountCents);
+ return result.sort((a,b)=>Date.parse(b.time)-Date.parse(a.time)||b.time.localeCompare(a.time)).slice(0,50);
+}
+export function projectAdminSnapshot(head, context, {employees=[],auditRows}={}) {
   assertTrustedExecutionContext(context);
   const grants = new Set(context.permissionIds);
   if (!grants.has('backend.view')) throw new AuthorizationDenied('missing-backend-view');
@@ -62,12 +112,15 @@ export function projectAdminSnapshot(head, context, {employees=[]}={}) {
   }
 
   if (grants.has('identity.manage') && employees.every(e=>Array.isArray(e.permissionIds)&&Array.isArray(e.policyAttributeIds))) {
+    view.canResetEmployeePassword = context.policyAttributesConfigured && attributes.has('rounding.self.excess');
     view.permissionManagement = employees.map(e=>({
       principalId:e.principalId, displayName:displayName(e.displayName), enabled:e.enabled===true,
       permissionIds:rows(e.permissionIds).filter(id=>PERMISSION_IDS.includes(id)),
       policyAttributeIds:rows(e.policyAttributeIds).filter(id=>POLICY_ATTRIBUTE_IDS.includes(id))
     }));
   }
+
+  if(grants.has('identity.manage')&&Array.isArray(auditRows))view.sensitiveAudit=projectSensitiveAudit(state,employees,auditRows);
 
   if (grants.has('expense.viewAll') || grants.has('expense.view')) {
     view.expenses = rows(state.expenses)

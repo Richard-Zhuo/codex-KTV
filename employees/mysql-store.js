@@ -150,6 +150,14 @@ export function createMySqlEmployeeStore({ pool, database, bindRecoveryGuard }) 
       ...(includePermissions ? {permissionIds:grants.filter(g=>g.principal_id===row.principal_id).map(g=>g.permission_id),
         policyAttributeIds:attributes.filter(a=>a.principal_id===row.principal_id).map(a=>a.attribute_id)} : {})}));
   }
-  return Object.freeze({ runTransaction, readEmployee, bindEmployeeResolver, listAdminEmployeesInTransaction,
+  async function listSensitiveAuditInTransaction(connection) {
+    const [status]=await connection.execute('DO 0');
+    if(!(status.serverStatus&1))throw Error('Audit read requires transaction');
+    await assertDatabase(connection);
+    const [authRows]=await connection.execute("SELECT e.event_type AS action,e.principal_id AS target,e.reason_code AS reason,e.policy_attribute_id AS attribute,COALESCE(e.actor_principal_id,s.principal_id) AS actor,DATE_FORMAT(e.occurred_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS time FROM "+table('auth_events')+" e LEFT JOIN "+table('auth_sessions')+" s ON s.session_id=e.session_id WHERE e.event_type IN ('grant-added','grant-removed','policy-attributes-configured','policy-attribute-granted','policy-attribute-revoked','account-disabled','credential-rotated') ORDER BY e.occurred_at DESC,e.event_id DESC LIMIT 50");
+    const [employeeRows]=await connection.execute("SELECT e.event_type AS action,e.actor_principal_id AS actor,p.display_name AS targetName,DATE_FORMAT(e.occurred_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS time FROM "+events+" e JOIN "+employees+" p ON p.employee_id=e.employee_id WHERE e.event_type IN ('employee-disabled','principal-linked','principal-unlinked') ORDER BY e.occurred_at DESC,e.event_id DESC LIMIT 50");
+    return [...authRows,...employeeRows];
+  }
+  return Object.freeze({ runTransaction, readEmployee, bindEmployeeResolver, listAdminEmployeesInTransaction,listSensitiveAuditInTransaction,
     listActiveInTransaction });
 }

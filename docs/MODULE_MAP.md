@@ -1,3 +1,7 @@
+## 后台离岗管控
+
+`auth/service.js`、`auth/mysql-store.js` 负责账号状态与共用密码重置；`employees/mysql-store.js` 在当前已授权查询事务读取认证/员工审计；`http/admin-query.js` 负责审计合并和运维脱敏。连续失败观测由 `operations/runtime.js`、`operations/production-offsite-state.js` 维护。
+
 ## 正式管理后台
 
 `ui/admin-app.js`、`ui/admin-view.js` 保持独立员工/后台入口；`http/admin-query.js` 按授权投影姓名、订单、目录与权限。目录提交沿用可信命令流程；`POST /api/v1/admin/permissions` 经 `http/api.js`、`auth/service.js` 在 `auth/mysql-store.js` 事务中更新授权并审计，`employees/mysql-store.js` 负责后台名册读取。

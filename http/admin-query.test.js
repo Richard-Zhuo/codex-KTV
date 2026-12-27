@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialState } from '../rules.js';
 import { AuthorizationDenied, registerTrustedExecutionContext } from '../shared/identity.js';
-import { projectAdminSnapshot } from './admin-query.js';
+import { projectAdminSnapshot, projectAdminOperations, projectSensitiveAudit } from './admin-query.js';
 
 function context(grants, attributes = [], id = 'actor-a') {
   const principal = Object.freeze({ id, permissionIds: Object.freeze(grants),
@@ -197,4 +197,25 @@ test('后台姓名、订单金额与目录、权限投影分别受显式授权�
  assert.deepEqual(full.permissionManagement[0].policyAttributeIds,['credit.approval.boss']);
  assert.ok(full.catalog.products[0].saleOptions.length);assert.ok(Number.isSafeInteger(full.catalog.packages[0].basePriceCents));
  assert.throws(()=>projectAdminSnapshot(h,context(['identity.manage']),{employees}),AuthorizationDenied);
+});
+
+
+test('健康投影严格白名单，缺失、失败与正常可信观测区分',()=>{
+ const at='2026-12-27T12:00:00.000Z',secret='synthetic-secret-path';
+ const raw={runtime:'RUNNING',ready:true,database:'AVAILABLE',monitoring:'AVAILABLE',backup:{lastResult:'SUCCESS',lastSuccessAt:at,overdue:false,consecutiveFailures:0,path:secret},productionOffsite:{lastAttempt:{code:'OFFSITE_FAILED',attemptedAt:at,error:{stack:secret}},latestVerified:{attemptedAt:at,objects:[{key:secret}]},overdue:false,consecutiveFailures:3},incidents:[{code:'BACKUP_FAILURE',state:'OPEN',incidentId:secret,message:secret}],secret};
+ const v=projectAdminOperations(raw);assert.equal(v.backup.lastResult,'SUCCESS');assert.equal(v.productionOffsite.lastResult,'OFFSITE_FAILED');assert.equal(v.productionOffsite.consecutiveFailures,3);assert.doesNotMatch(JSON.stringify(v),/synthetic-secret-path/);
+ const absent=projectAdminOperations();assert.equal(absent.backup.lastResult,null);assert.equal(absent.productionOffsite.consecutiveFailures,null);assert.equal(absent.runtime,null);
+});
+test('审计合并时间倒序最多50条，姓名、金额、动作白名单和授权隔离',()=>{
+ const h=head(),at='2026-12-27T12:00:00.000Z',actor='00000000-0000-4000-8000-000000000001',employees=[{principalId:actor,displayName:'卓老板',enabled:true,permissionIds:[],policyAttributeIds:[]}];
+ Object.assign(h.state.orders[0],{roundingReview:{status:'已批准',amount:5000,decidedAt:at,decidedByPrincipalId:actor},credit:{decisionStatus:'已批准',decisionAt:at,decidedByPrincipalId:actor,amount:80000,repaymentRequests:[{status:'已批准',amount:1200,decidedAt:at,decidedByPrincipalId:actor}]},financialAdjustments:[{kind:'REFUND',amount:100,actualActorPrincipalId:actor,occurredAt:at},{kind:'PAYMENT_REVERSAL',amount:200,actualActorPrincipalId:actor,occurredAt:at}]});
+ h.state.orders[1].cancellation={status:'CANCELLED',actualActorPrincipalId:actor,occurredAt:at};
+ h.state.cashOutflows=[{amountCents:300,actualActorPrincipalId:actor,occurredAt:at}];h.state.expenses.push({status:'已审批',amount:60000,decidedByPrincipalId:actor,approvedAt:at});
+ const source=Array.from({length:55},(_,i)=>({action:'grant-added',actor,target:actor,reason:'room.open',time:new Date(Date.parse(at)-1000*(i+1)).toISOString(),password:'secret'}));
+ source.push({action:'account-disabled',reason:'admin-account-enabled',actor,target:actor,time:at});
+ const list=projectSensitiveAudit(h.state,employees,source);assert.equal(list.length,50);assert.ok(list.every((x,i)=>!i||Date.parse(list[i-1].time)>=Date.parse(x.time)));
+ for(const action of ['启用员工账号','抹零审批通过','挂账审批通过','挂账回款审批通过','退款','付款冲正','撤销订单','现金取出','大额报销审批通过'])assert.ok(list.some(x=>x.action===action),action);
+ assert.equal(list.find(x=>x.action==='退款').amount,100);assert.equal(list[0].actor,'卓老板');assert.doesNotMatch(JSON.stringify(list),/00000000|password|secret/);
+ assert.equal(projectAdminSnapshot(h,context(['backend.view']),{employees,auditRows:source}).view.sensitiveAudit,undefined);
+ assert.equal(projectAdminSnapshot(h,context(['backend.view','identity.manage']),{employees,auditRows:source}).view.sensitiveAudit.length,50);
 });

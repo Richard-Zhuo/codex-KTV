@@ -316,6 +316,33 @@ test('MySQL 8.4 InnoDB employee roster foundation in jbhh_ktv_test',
         await auth.saveEmployeePermissions({...body,permissionIds:[],policyAttributeIds:[]},credential);
         assert.deepEqual((await auth.authenticateSession(targetSession.token)).permissionIds,[]);
       });
+      await t.test('后台停用与启用：实际账号/名册、版本、会话、审计同事务',async()=>{
+        const target=await account(),targetLogin='synthetic-roster-'+accountCounter;
+        const employee=await create('账号状态测试员工');
+        await roster.linkPrincipal({employeeId:employee.employeeId,principalId:target},context);
+        await auth.grantPermission({principalId:actorPrincipalId,permissionId:'backend.view'});
+        await auth.grantPermission({principalId:actorPrincipalId,permissionId:'identity.manage'});
+        await auth.grantPermission({principalId:target,permissionId:'room.open'});
+        const initiating=await auth.login({loginIdentifier:'synthetic-roster-1',password:'synthetic-roster-password'});
+        const old=await auth.login({loginIdentifier:targetLogin,password:'synthetic-roster-password'});
+        const credential={tokenDigest:digestSessionToken(initiating.token)};
+        assert.equal(initiating.ok,true);assert.equal(old.ok,true);
+        const read=async()=> (await pool.execute('SELECT a.enabled AS account_enabled,e.enabled AS employee_enabled,a.credential_version FROM '+table('auth_accounts')+' a JOIN '+table('employees')+' e ON a.principal_id=e.principal_id WHERE a.principal_id=?',[target]))[0][0];
+        const before=await read();
+        await auth.setEmployeeAccountStatus({targetPrincipalId:target,enabled:false},credential);
+        const disabled=await read();assert.equal(disabled.account_enabled,0);assert.equal(disabled.employee_enabled,0);assert.equal(BigInt(disabled.credential_version),BigInt(before.credential_version)+1n);
+        assert.equal(await auth.authenticateSession(old.token),null);
+        await auth.setEmployeeAccountStatus({targetPrincipalId:target,enabled:true},credential);
+        const enabled=await read();assert.equal(enabled.account_enabled,1);assert.equal(enabled.employee_enabled,1);assert.equal(await auth.authenticateSession(old.token),null);
+        const fresh=await auth.login({loginIdentifier:targetLogin,password:'synthetic-roster-password'});
+        assert.deepEqual((await auth.authenticateSession(fresh.token)).permissionIds,['room.open']);
+        const connection=await pool.getConnection();
+        try{await connection.beginTransaction();const audit=await createMySqlEmployeeStore({pool,database}).listSensitiveAuditInTransaction(connection);
+          assert.ok(audit.some(e=>e.target===target&&e.actor===actorPrincipalId&&e.reason==='admin-account-disabled'));
+          assert.ok(audit.some(e=>e.target===target&&e.actor===actorPrincipalId&&e.reason==='admin-account-enabled'));
+          await connection.rollback();
+        }finally{connection.release();}
+      });
       await runEmployeeResolverIntegrationTests(t,{pool,database,roster,context,create,account,snapshot,readEvents,makeRoster:service,ownedPool});
       await runPrincipalEmployeeResolverIntegrationTests(t,{pool,database,roster,context,create,auth,snapshot,makeRoster:service,ownedPool});
     } finally {

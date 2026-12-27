@@ -49,3 +49,13 @@ test('B5 state preserves references, rejects changed snapshot and bounds retaine
   assert.deepEqual(store.read(), before);
   assert.equal(store.read().observations.offsite.latestRecoveryPoint.unitId, 'a');
 });
+
+test('正式COS连续失败仅按真实上传历史计数，未知不冒充零',async()=>{
+ const {projectProductionOffsite,productionOffsiteView}=await import('./production-offsite-state.js');
+ const failure={code:'OFFSITE_FAILED'},success={code:'OFFSITE_VERIFIED',snapshotCreatedAt:'2026-12-27T01:00:00Z',attemptedAt:'2026-12-27T01:01:00Z'};
+ assert.equal(productionOffsiteView(undefined).consecutiveFailures,null);
+ let state=projectProductionOffsite(undefined,failure);state=projectProductionOffsite(state,failure);assert.equal(productionOffsiteView(state).consecutiveFailures,2);
+ state=projectProductionOffsite(state,success);assert.equal(productionOffsiteView(state).consecutiveFailures,0);
+ state=projectProductionOffsite(state,failure);assert.equal(productionOffsiteView(state).consecutiveFailures,1);
+ assert.equal(productionOffsiteView({history:[failure],failedCount:999,verifiedCount:1}).consecutiveFailures,null);
+});

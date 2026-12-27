@@ -8,6 +8,10 @@ import { EXCESS_ROUNDING_SELF, POLICY_ATTRIBUTE_IDS } from '../ledger/command-po
 const invalidCredentials = Object.freeze({ ok: false, code: 'invalid-credentials' });
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const formalPermissions = new Set(PERMISSION_IDS);
+export function validAccountStatus(input) {
+  return !!input && Object.getPrototypeOf(input)===Object.prototype && Object.keys(input).length===2 &&
+    Object.hasOwn(input,'targetPrincipalId')&&Object.hasOwn(input,'enabled')&&typeof input.targetPrincipalId==='string'&&uuidPattern.test(input.targetPrincipalId)&&typeof input.enabled==='boolean';
+}
 export function validPermissionUpdate(input) {
   const validIds = (ids, allowed) => Array.isArray(ids) && ids.length <= allowed.length &&
     new Set(ids).size === ids.length && ids.every(id => allowed.includes(id));
@@ -111,7 +115,7 @@ export function createAuthService({
         await tx.appendEvent({ principalId: candidate.principalId, sessionId,
           eventType: 'session-revoked' });
       }
-      await tx.appendEvent({ principalId: candidate.principalId, eventType: 'credential-rotated' });
+      await tx.appendEvent({ principalId: candidate.principalId, eventType: 'credential-rotated', reasonCode:'self-password-change' });
       return Object.freeze({ ok: true });
     });
     if (result.ok) rateLimiter.recordSuccess(loginIdentifier);
@@ -134,25 +138,78 @@ export function createAuthService({
       }
       await tx.replaceCredential(actor.principalId,await derivePassword(newPassword));
       for(const sessionId of sessions){if(!await tx.revokeSession(sessionId))throw Error('旧会话撤销失败');await tx.appendEvent({principalId:actor.principalId,sessionId,eventType:'session-revoked'});}
-      await tx.appendEvent({principalId:actor.principalId,eventType:'credential-rotated'});
+      await tx.appendEvent({principalId:actor.principalId,sessionId:actor.sessionId,eventType:'credential-rotated',reasonCode:'self-password-change'});
       rateLimiter.recordSuccess(key);return {ok:true};
     });
   }
-  async function resetEmployeePassword({employeeId,newPassword}, {tokenDigest}) {
-    assertPrincipalId(employeeId); assertPasswordInput(newPassword);
+  async function resetPasswordForEmployee({employeeId,targetPrincipalId,newPassword}, {tokenDigest}, admin=false) {
+    assertPrincipalId(admin?targetPrincipalId:employeeId); assertPasswordInput(newPassword);
     return store.runTransaction(async tx=>{
+      const located=await tx.locateSessionByDigest(tokenDigest);
+      if(!located)throw new AuthorizationDenied('invalid-session');
+      const target=admin?targetPrincipalId:await tx.locateEmployeeAccount(employeeId);
+      if(!target||target===located.principalId)throw new AuthorizationDenied('invalid-password-reset-target');
+      let account;
+      for(const id of [...new Set([located.principalId,target])].sort()){
+        const locked=await tx.lockAccount(id);
+        if(!locked)throw new AuthorizationDenied('invalid-password-reset-target');
+        if(id===target)account=locked;
+      }
       const actor=await revalidateSessionInTransaction({port:tx,tokenDigest});
-      if(!actor || !actor.permissionIds.includes('backend.view') || !actor.policyAttributesConfigured || !actor.policyAttributeIds.includes(EXCESS_ROUNDING_SELF)) throw new AuthorizationDenied('password-reset-owner-required');
-      const target=await tx.locateEmployeeAccount(employeeId);
-      if(!target || target===actor.principalId) throw new AuthorizationDenied('invalid-password-reset-target');
-      const account=await tx.lockAccount(target);
-      if(!account?.enabled || !await tx.lockEmployeeAccount(employeeId,target)) throw new AuthorizationDenied('invalid-password-reset-target');
+      if(!actor || actor.principalId!==located.principalId || !actor.permissionIds.includes('backend.view') ||
+        (admin&&!actor.permissionIds.includes('identity.manage')) || !actor.policyAttributesConfigured ||
+        !actor.policyAttributeIds.includes(EXCESS_ROUNDING_SELF)) throw new AuthorizationDenied('password-reset-owner-required');
+      const linked=admin?(await tx.lockEmployeeStatus(target))?.enabled===true:await tx.lockEmployeeAccount(employeeId,target);
+      if(!account?.enabled||!linked)throw new AuthorizationDenied('invalid-password-reset-target');
       const credential=await derivePassword(newPassword);
       const sessions=await tx.listUnrevokedSessions(target);
       await tx.replaceCredential(target,credential);
       for(const sessionId of sessions){if(!await tx.revokeSession(sessionId))throw Error('旧会话撤销失败');await tx.appendEvent({principalId:target,sessionId,eventType:'session-revoked'});}
-      // Existing audit columns: target principal + authenticated initiating session, no secret.
       await tx.appendEvent({principalId:target,sessionId:actor.sessionId,eventType:'credential-rotated',reasonCode:'owner-password-reset'});
+      return {ok:true};
+    });
+  }
+  const resetEmployeePassword=(input,credential)=>resetPasswordForEmployee(input,credential);
+  const resetAdminEmployeePassword=(input,credential)=>resetPasswordForEmployee(input,credential,true);
+
+  async function setEmployeeAccountStatus(input,{tokenDigest}) {
+    if(!validAccountStatus(input))throw TypeError('账号状态参数无效');
+    const {targetPrincipalId,enabled}=input;
+    return store.runTransaction(async tx=>{
+      const located=await tx.locateSessionByDigest(tokenDigest);
+      if(!located)throw new AuthorizationDenied('invalid-session');
+      let target;
+      for(const id of [...new Set([located.principalId,targetPrincipalId])].sort()){
+        const account=await tx.lockAccount(id);
+        if(!account)throw new AuthorizationDenied('invalid-account-target');
+        if(id===targetPrincipalId)target=account;
+      }
+      const actor=await revalidateSessionInTransaction({port:tx,tokenDigest});
+      if(!actor||actor.principalId!==located.principalId||!['backend.view','identity.manage'].every(id=>actor.permissionIds.includes(id)))throw new AuthorizationDenied('identity-management-required');
+      if(!enabled&&actor.principalId===targetPrincipalId)throw new AuthorizationDenied('self-lockout');
+      const employee=await tx.lockEmployeeStatus(targetPrincipalId);
+      if(!employee)throw new AuthorizationDenied('unlinked-employee');
+      if(enabled&&target.enabled&&employee.enabled)return {ok:true};
+      if(!enabled){
+        // Even a previously disabled account may have legacy unrevoked sessions.
+        const sessions=await tx.listUnrevokedSessions(targetPrincipalId);
+        if(!target.enabled&&!employee.enabled&&!sessions.length)return {ok:true};
+        await tx.setAccountEnabled(targetPrincipalId,false);
+        for(const sessionId of sessions){
+          if(!await tx.revokeSession(sessionId))throw Error('旧会话撤销失败');
+          await tx.appendEvent({principalId:targetPrincipalId,sessionId,eventType:'session-revoked'});
+        }
+      }else{
+        // Never revive a legacy session left by an older disabled account/roster state.
+        for(const sessionId of await tx.listUnrevokedSessions(targetPrincipalId)){
+          if(!await tx.revokeSession(sessionId))throw Error('旧会话撤销失败');
+          await tx.appendEvent({principalId:targetPrincipalId,sessionId,eventType:'session-revoked'});
+        }
+        if(!target.enabled)await tx.setAccountEnabled(targetPrincipalId,true);
+      }
+      if(employee.enabled!==enabled)await tx.setEmployeeEnabled(employee.employeeId,enabled);
+      // Existing CHECK allowlist has no account-enabled event: explicit reason distinguishes transitions.
+      await tx.appendEvent({principalId:targetPrincipalId,sessionId:actor.sessionId,eventType:'account-disabled',reasonCode:enabled?'admin-account-enabled':'admin-account-disabled'});
       return {ok:true};
     });
   }
@@ -302,6 +359,6 @@ export function createAuthService({
     });
   }
 
-  return Object.freeze({ saveEmployeePermissions, createAccount, login, changeOwnPassword, changeSessionPassword, resetEmployeePassword, authenticateSession, logout, revokeSession,
+  return Object.freeze({ setEmployeeAccountStatus, resetAdminEmployeePassword, saveEmployeePermissions, createAccount, login, changeOwnPassword, changeSessionPassword, resetEmployeePassword, authenticateSession, logout, revokeSession,
     disableAccount, rotateCredential, grantPermission, revokePermission });
 }

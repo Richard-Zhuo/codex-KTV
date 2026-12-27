@@ -136,6 +136,12 @@ export function createEmployeeApiClient({
       if(result.ok!==true)throw new HttpApiError('internal_error',200);
       session=null;csrfToken=null;return result;
     },
+    async setEmployeeAccountStatus(payload) {
+      return request('POST','/api/v1/admin/account-status',payload,{csrf:true});
+    },
+    async resetAdminEmployeePassword(payload) {
+      return request('POST','/api/v1/admin/reset-employee-password',payload,{csrf:true});
+    },
     async saveEmployeePermissions(payload) {
       return request('POST','/api/v1/admin/permissions',payload,{csrf:true});
     },

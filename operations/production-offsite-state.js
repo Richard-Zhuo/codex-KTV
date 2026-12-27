@@ -9,6 +9,13 @@ export function projectProductionOffsite(previous,attempt){
 export function productionOffsiteView(state,now=Date.now(),maxAgeMs=3600000){
  const snapshot=state?.latestVerified?.snapshotCreatedAt;
  const ageMs=snapshot?Math.max(0,now-Date.parse(snapshot)):null;
- return {latestVerified:state?.latestVerified??null,lastAttempt:state?.lastAttempt??null,
+ const history=state?.history??[];
+ let consecutiveFailures=null;
+ if(history.length){
+  const index=history.findLastIndex(item=>item.code==='OFFSITE_VERIFIED');
+  if(index>=0)consecutiveFailures=history.length-1-index;
+  else if(state.verifiedCount===0&&state.failedCount===history.length)consecutiveFailures=history.length;
+ }
+ return {consecutiveFailures,latestVerified:state?.latestVerified??null,lastAttempt:state?.lastAttempt??null,
   verifiedCount:state?.verifiedCount??0,failedCount:state?.failedCount??0,ageMs,overdue:ageMs===null||ageMs>maxAgeMs};
 }

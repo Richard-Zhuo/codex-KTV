@@ -3,8 +3,8 @@ import { sendCommandResult, sendMappedError } from './contract.js';
 import { isHttpCommand } from './registry.js';
 import { projectStoreSnapshot, projectFinancialReport } from './query.js';
 import { projectEmployeeWorkspace } from './staff-query.js';
-import { projectAdminSnapshot } from './admin-query.js';
-import { validPermissionUpdate } from '../auth/service.js';
+import { projectAdminOperations, projectAdminSnapshot } from './admin-query.js';
+import { validAccountStatus, validPermissionUpdate } from '../auth/service.js';
 import { requireTrustedPermission } from '../shared/identity.js';
 
 const forbiddenFields = new Set([
@@ -66,6 +66,20 @@ export function createHttpApi(options) {
           await options.authService.resetEmployeePassword(body,session.credential);
           sendJson(res,200,{ok:true},{'X-Request-Id':requestId});return true;
         }
+        if (['/api/v1/admin/account-status','/api/v1/admin/reset-employee-password'].includes(path)) {
+          const session=await auth.resolve(req);auth.requireCsrf(req,session);
+          if(!['backend.view','identity.manage'].every(id=>session.permissionIds.includes(id)))throw new HttpBoundaryError('authorization_denied');
+          if(req.method!=='POST'||url.search)throw new HttpBoundaryError('invalid_input');
+          const body=await readJson(req);
+          if(path.endsWith('/account-status')){
+            if(!validAccountStatus(body))throw new HttpBoundaryError('invalid_input');
+            await options.authService.setEmployeeAccountStatus(body,session.credential);
+          }else{
+            if(!exactKeys(body,['targetPrincipalId','newPassword'])||typeof body.targetPrincipalId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.targetPrincipalId)||typeof body.newPassword!=='string'||!body.newPassword||Buffer.byteLength(body.newPassword,'utf8')>1024)throw new HttpBoundaryError('invalid_input');
+            await options.authService.resetAdminEmployeePassword(body,session.credential);
+          }
+          sendJson(res,200,{ok:true},{'X-Request-Id':requestId});return true;
+        }
         if (path === '/api/v1/admin/permissions') {
           const session = await auth.resolve(req);
           auth.requireCsrf(req,session);
@@ -98,9 +112,11 @@ export function createHttpApi(options) {
               const employees=options.employeeStore ? await (options.employeeStore.listAdminEmployeesInTransaction ?
                 options.employeeStore.listAdminEmployeesInTransaction(connection,context.permissionIds.includes('identity.manage')) :
                 options.employeeStore.listActiveInTransaction(connection)) : [];
-              return projectAdminSnapshot(head,context,{employees});
+              const auditRows=context.permissionIds.includes('identity.manage')&&options.employeeStore?.listSensitiveAuditInTransaction?
+                await options.employeeStore.listSensitiveAuditInTransaction(connection):undefined;
+              return projectAdminSnapshot(head,context,{employees,auditRows});
             });
-          if(options.operationalSnapshot)projected.view.operations=options.operationalSnapshot();
+          projected.view.operations=projectAdminOperations(options.operationalSnapshot?.());
           sendJson(res, 200, projected, { 'X-Request-Id': requestId });
           return true;
         }

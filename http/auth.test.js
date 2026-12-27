@@ -313,3 +313,20 @@ test('后台权限写入：登录、双权限、同源CSRF、字段白名单均�
  for(const invalid of [{...body,actor:'fake'},{...body,permissionIds:['*']},{...body,policyAttributeIds:['fake']},{...body,targetPrincipalId:'fake'}])assert.equal((await send({cookie,csrf,body:invalid})).status,400);
  assert.equal(calls,0);assert.deepEqual((await send({cookie,csrf})).body,{ok:true});assert.equal(calls,1);
 });
+
+
+test('后台账号状态与密码重置接口要求双权限、正式会话、CSRF和精确字段',async t=>{
+ const f=await start();t.after(f.close);const signed=await login(f),cookie=signed.cookie.split(';')[0],csrf=signed.body.csrfToken;
+ const targetPrincipalId='00000000-0000-4000-8000-000000000001';let calls=0;
+ f.authService.setEmployeeAccountStatus=async(body,credential)=>{calls++;assert.deepEqual(body,{targetPrincipalId,enabled:false});assert.equal(credential.tokenDigest.length,32);};
+ f.authService.resetAdminEmployeePassword=async(body,credential)=>{calls++;assert.deepEqual(body,{targetPrincipalId,newPassword:'synthetic-new-password'});assert.equal(credential.tokenDigest.length,32);};
+ for(const [path,body] of [['account-status',{targetPrincipalId,enabled:false}],['reset-employee-password',{targetPrincipalId,newPassword:'synthetic-new-password'}]]){
+  const send=options=>request(f,'/api/v1/admin/'+path,{method:'POST',body,...options});
+  assert.equal((await send({})).status,401);assert.equal((await send({cookie})).status,403);
+  f.authService.account.permissions=['backend.view'];assert.equal((await send({cookie,csrf})).status,403);
+  f.authService.account.permissions=['backend.view','identity.manage'];assert.equal((await send({cookie,csrf,origin:'https://evil.example'})).status,403);
+  assert.equal((await send({cookie,csrf,body:{...body,actor:'spoof'}})).status,400);
+  const result=await send({cookie,csrf});assert.deepEqual(result.body,{ok:true});assert.doesNotMatch(JSON.stringify(result.body),/synthetic-new-password|00000000/);
+ }
+ assert.equal(calls,2);
+});

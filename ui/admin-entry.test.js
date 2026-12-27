@@ -227,3 +227,27 @@ test('权限选择、按人筛选、保存本人保留双权限并刷新服务�
  assert.deepEqual(calls,[{targetPrincipalId:actor,permissionIds:['room.open','backend.view','identity.manage'],policyAttributeIds:['credit.approval.manager']}]);
  assert.equal(reads,2);assert.match(app.innerHTML,/权限已保存/);
 });
+
+
+test('后台选人管理入口、健康栏与审计栏默认折叠，按权限显示',()=>{
+ const s=snapshot(8),actor='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002';
+ Object.assign(s.view,{canResetEmployeePassword:true,permissionManagement:[{principalId:actor,displayName:'卓老板',enabled:true,permissionIds:[],policyAttributeIds:[]},{principalId:other,displayName:'老板娘',enabled:true,permissionIds:[],policyAttributeIds:[]}],sensitiveAudit:[{time:'2026-12-27T12:05:00Z',action:'退款',actor:'卓老板',target:'V01',amount:23600}],operations:{runtime:'RUNNING',ready:true,database:'AVAILABLE',monitoring:'AVAILABLE',backup:{lastResult:'SUCCESS',lastSuccessAt:'2026-12-27T12:05:00Z',overdue:false},productionOffsite:{lastResult:'OFFSITE_FAILED',overdue:true}}});
+ const model={phase:'ready',session:{principalId:actor,permissionIds:['backend.view','identity.manage']},snapshot:s};
+ const html=renderAdminPage(model);assert.match(html,/data-management-action="status" disabled/);assert.match(html,/重置员工密码/);assert.match(html,/备份与系统健康/);assert.match(html,/敏感操作审计日志/);assert.match(html,/20:05:00/);assert.match(html,/● 正常/);assert.match(html,/● 异常/);assert.doesNotMatch(html,/<details[^>]*\sopen(?:\s|>)/);
+ assert.doesNotMatch(renderAdminPage({...model,session:{principalId:actor,permissionIds:['backend.view']}}),/重置员工密码|敏感操作审计日志|停用账号/);
+ s.view.operations=undefined;assert.match(renderAdminPage(model),/暂无数据/);assert.doesNotMatch(renderAdminPage(model),/● 正常/);
+});
+
+
+test('后台账号启停与重置按钮提交受控接口、禁止本人停用、刷新且不回显密码',async()=>{
+ const actor='00000000-0000-4000-8000-000000000001',target='00000000-0000-4000-8000-000000000002',handlers={},calls=[],permissionIds=['backend.view','identity.manage'];
+ let enabled=true,reads=0;
+ const app={innerHTML:'',addEventListener(type,fn){handlers[type]=fn;}};
+ const client={async getSession(){return {principalId:actor,permissionIds};},async getAdminSnapshot(){reads++;const s=snapshot(7);s.view.canResetEmployeePassword=true;s.view.permissionManagement=[{principalId:actor,displayName:'卓老板',enabled:true,permissionIds,policyAttributeIds:[]},{principalId:target,displayName:'老板娘',enabled,permissionIds:[],policyAttributeIds:[]}];return s;},async login(){},async logout(){},async executeCommand(){assert.fail('not a ledger command');},async setEmployeeAccountStatus(body){calls.push(body);enabled=body.enabled;return {ok:true};},async resetAdminEmployeePassword(body){calls.push(body);return {ok:true};}};
+ mountAdminApp({app,client,journal:memoryJournal(),confirmAccountAction:()=>true,readManagementForm:()=>new URLSearchParams([['newPassword','synthetic-secret']]),eventTarget:{addEventListener(){}}});
+ await new Promise(resolve=>setImmediate(resolve));
+ const submit=(i,action)=>handlers.submit({target:{dataset:{permissionIndex:String(i)}},submitter:{dataset:{managementAction:action}},preventDefault(){}});
+ await submit(0,'status');assert.equal(calls.length,0);
+ await submit(1,'reset');await submit(1,'status');await submit(1,'reset');await submit(1,'status');
+ assert.deepEqual(calls,[{targetPrincipalId:target,newPassword:'synthetic-secret'},{targetPrincipalId:target,enabled:false},{targetPrincipalId:target,enabled:true}]);assert.equal(reads,4);assert.doesNotMatch(app.innerHTML,/synthetic-secret/);
+});

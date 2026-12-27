@@ -7,6 +7,14 @@ import {MONITOR_DEFAULTS,monitoringConfig,boundedProbe,tlsSummary,directorySumma
 import {consumeInvariants} from './signals.js';
 import {consumeBackupReports} from './backup-report.js';
 import {EVENTS,hash,safeContext} from './contract.js';
+// Historical failed observations without a count remain unknown until a confirmed success.
+export function projectBackupObservation(previous,report,now) {
+ const at=Date.parse(report.at);
+ if(at<(previous.lastReportAt??0))return previous;
+ return {...previous,lastReportAt:at,...(!report.success?{lastFailureAt:at}:{}),lastResult:report.success?'SUCCESS':'FAILURE',
+  consecutiveFailures:report.success?0:Number.isSafeInteger(previous.consecutiveFailures)?previous.consecutiveFailures+1:previous.lastResult==='FAILURE'?null:1,
+  ...(report.success&&Date.parse(report.createdAt)<=now?{lastSuccessAt:Math.max(previous.lastSuccessAt??0,Date.parse(report.createdAt))}:{})};
+}
 export async function createOperationalRuntime({loaded,logger,transport,now=Date.now}){
  const c=monitoringConfig(loaded.config.monitoring??{}),scope=hash(loaded.config.storeId+':'+loaded.config.ledgerId);
  const store=await createOperationalStore(loaded.logDirectory,scope),lifecycle=createIncidentLifecycle({store,logger,scope,now,secrets:loaded.redactionSecrets,maxHistory:c.maxHistory,retentionMs:c.retentionDays*86400000});
@@ -51,8 +59,7 @@ export async function createOperationalRuntime({loaded,logger,transport,now=Date
   await store.update(s=>{s.observations.readiness={ready:report.ready,at:new Date(now()).toISOString()};s.observations.database={available:!databaseDown,at:new Date(now()).toISOString()};});
  }
  async function backup(report){
-  const at=Date.parse(report.at);
-  await store.update(s=>{const previous=s.observations.backup??{};if(at<(previous.lastReportAt??0))return;s.observations.backup={...previous,lastReportAt:at,...(!report.success?{lastFailureAt:at}:{}),lastResult:report.success?'SUCCESS':'FAILURE',...(report.success&&Date.parse(report.createdAt)<=now()?{lastSuccessAt:Math.max(previous.lastSuccessAt??0,Date.parse(report.createdAt))}:{})};});
+  await store.update(s=>{s.observations.backup=projectBackupObservation(s.observations.backup??{},report,now());});
   const latest=store.read().observations.backup;
   await lifecycle.condition('BACKUP_FAILURE',latest.lastResult==='FAILURE',{component:'backup'});
   if(report.success)await lifecycle.event('BACKUP_SUCCESS',{component:'backup'});
@@ -148,7 +155,7 @@ export async function createOperationalRuntime({loaded,logger,transport,now=Date
   },
   snapshot(){
    const s=store.read(),visible=[...s.incidents.filter(i=>i.state==='OPEN'),...s.incidents.filter(i=>i.state==='RESOLVED').slice(-c.maxHistory)],incidents=visible.map(i=>({incidentId:i.incidentId,code:i.type,severity:i.severity,state:i.state,openedAt:i.openedAt,resolvedAt:i.resolvedAt,...safeContext(i.context,loaded.redactionSecrets),message:EVENTS[i.type]?.message,action:EVENTS[i.type]?.action,runbook:i.type}));
-   return {runtime:stopping?'STOPPING':started?'RUNNING':'STARTING',ready:s.observations.readiness?.ready===true&&readyBlockers().length===0,database:s.observations.database?.available===true?'AVAILABLE':'UNAVAILABLE',recoveryMode:s.observations.recoveryMode??'UNKNOWN',worker:s.observations.worker??'DISABLED',backup:{schedule:backupScheduleView(loaded.config.backupSchedule?.enabled===true?s.observations.backupSchedule:undefined),lastSuccessAt:s.observations.backup?.lastSuccessAt?new Date(s.observations.backup.lastSuccessAt).toISOString():null,lastResult:s.observations.backup?.lastResult??'NOT_OBSERVED',lastFailureAt:s.observations.backup?.lastFailureAt?new Date(s.observations.backup.lastFailureAt).toISOString():null,ageMs:s.observations.backup?.lastSuccessAt?Math.max(0,now()-s.observations.backup.lastSuccessAt):null,policy:loaded.config.backupPolicyConfigured?'CONFIGURED':'NOT_CONFIGURED',overdue:loaded.config.backupPolicyConfigured?(!s.observations.backup?.lastSuccessAt||now()-s.observations.backup.lastSuccessAt>c.backupMaxAgeMs):null},tls:s.observations.tls??null,criticalIncidents:s.incidents.filter(i=>i.state==='OPEN'&&i.severity==='CRITICAL').length,alerting:transport?.configured?'CONFIGURED':'NOT_CONFIGURED',monitoring:failed?'DEGRADED':'AVAILABLE',alertDelivery:deliveryUnavailable()?'DEGRADED':'AVAILABLE',incidents};
+   return {runtime:stopping?'STOPPING':started?'RUNNING':'STARTING',ready:s.observations.readiness?.ready===true&&readyBlockers().length===0,database:s.observations.database?.available===true?'AVAILABLE':'UNAVAILABLE',recoveryMode:s.observations.recoveryMode??'UNKNOWN',worker:s.observations.worker??'DISABLED',backup:{schedule:backupScheduleView(loaded.config.backupSchedule?.enabled===true?s.observations.backupSchedule:undefined),lastSuccessAt:s.observations.backup?.lastSuccessAt?new Date(s.observations.backup.lastSuccessAt).toISOString():null,lastResult:s.observations.backup?.lastResult??'NOT_OBSERVED',consecutiveFailures:s.observations.backup?.consecutiveFailures??null,lastFailureAt:s.observations.backup?.lastFailureAt?new Date(s.observations.backup.lastFailureAt).toISOString():null,ageMs:s.observations.backup?.lastSuccessAt?Math.max(0,now()-s.observations.backup.lastSuccessAt):null,policy:loaded.config.backupPolicyConfigured?'CONFIGURED':'NOT_CONFIGURED',overdue:loaded.config.backupPolicyConfigured?(!s.observations.backup?.lastSuccessAt||now()-s.observations.backup.lastSuccessAt>c.backupMaxAgeMs):null},tls:s.observations.tls??null,criticalIncidents:s.incidents.filter(i=>i.state==='OPEN'&&i.severity==='CRITICAL').length,alerting:transport?.configured?'CONFIGURED':'NOT_CONFIGURED',monitoring:failed?'DEGRADED':'AVAILABLE',alertDelivery:deliveryUnavailable()?'DEGRADED':'AVAILABLE',incidents};
   }
  };
 }

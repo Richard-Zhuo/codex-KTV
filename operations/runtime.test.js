@@ -194,3 +194,12 @@ test('unknown WeCom timeout records possible recipient for same-incident recover
  assert.equal(seen[1].payload.incidentId,seen[0].payload.incidentId);
  assert.deepEqual(seen[1].recipients,['boss']);
 }));
+
+test('本地备份连续失败计数仅基于有效观测、成功清零、历史缺失不猜测',async()=>{
+ const {projectBackupObservation}=await import('./runtime.js');
+ const fail={success:false,at:'2026-12-27T01:00:00Z'}, next={...fail,at:'2026-12-27T01:15:00Z'}, success={success:true,at:'2026-12-27T01:30:00Z',createdAt:'2026-12-27T01:29:00Z'};
+ let state=projectBackupObservation({},fail,Date.parse(fail.at));assert.equal(state.consecutiveFailures,1);
+ state=projectBackupObservation(state,next,Date.parse(next.at));assert.equal(state.consecutiveFailures,2);
+ assert.equal(projectBackupObservation({lastResult:'FAILURE'},next,Date.parse(next.at)).consecutiveFailures,null);
+ state=projectBackupObservation(state,success,Date.parse(success.at));assert.equal(state.consecutiveFailures,0);assert.equal(projectBackupObservation(state,fail,Date.parse(success.at)),state);
+});
