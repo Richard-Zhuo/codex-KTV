@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,writeFile,readdir,rename,unlink,open,statfs} from 'node:fs/promises';
 import {tmpdir} from 'node:os';import {join} from 'node:path';
 import {createOperationalStore} from './store.js';
 import {createIncidentLifecycle} from './incidents.js';
@@ -39,4 +39,68 @@ test('probe timeout and filesystem capacity are measured; monitoring config boun
  const result=await directorySummary(dir);assert.equal(result.writable,true);assert.ok(result.freeBytes>0);
  await assert.rejects(boundedProbe(()=>new Promise(()=>{}),10),/MONITOR_PROBE_TIMEOUT/);
  for(const c of [{intervalMs:10},{alertTransport:'email'},{authFailures:0},{logMaxFiles:1000},{tlsErrorDays:31}])assert.throws(()=>monitoringConfig(c));
+}));
+
+const fileError=code=>Object.assign(Error('synthetic filesystem failure'),{code});
+test('file-lock retry: store rename and unlink recover on third attempt with verified persisted state',()=>fixture(async dir=>{
+ let renames=0,unlinks=0,prepared=0,verified=0;
+ const store=await createOperationalStore(dir,'synthetic',{
+  prepareTemporary:async()=>{prepared++;},verifyState:async()=>{verified++;},
+  renameFile:async(...args)=>{if(++renames<=2)throw fileError('EPERM');await rename(...args);},
+  unlinkFile:async(...args)=>{if(++unlinks<=2)throw fileError('EBUSY');await unlink(...args);}
+ });
+ await store.update(s=>{s.observations.probe={value:42};});
+ assert.deepEqual([renames,unlinks,prepared,verified],[3,3,1,1]);
+ assert.deepEqual((await createOperationalStore(dir,'synthetic')).read(),store.read());
+ assert.deepEqual(await readdir(dir),['operational-state.json']);
+}));
+test('file-lock retry: store exhaustion preserves original error, prior state and best-effort cleanup',()=>fixture(async dir=>{
+ const baseline=await createOperationalStore(dir,'synthetic');await baseline.update(s=>{s.observations.probe=1;});
+ const before=baseline.read(),first=fileError('EPERM');let renames=0,unlinks=0;
+ const store=await createOperationalStore(dir,'synthetic',{
+  renameFile:async()=>{throw ++renames===1?first:fileError('EPERM');},
+  unlinkFile:async(...args)=>{if(++unlinks<=2)throw fileError('EBUSY');await unlink(...args);}
+ });
+ await assert.rejects(store.update(s=>{s.observations.probe=2;}),e=>e===first);
+ assert.deepEqual([renames,unlinks],[6,3]);assert.deepEqual(store.read(),before);
+ assert.deepEqual((await createOperationalStore(dir,'synthetic')).read(),before);
+ assert.deepEqual(await readdir(dir),['operational-state.json']);
+}));
+test('file-lock retry: store cleanup exhaustion never masks primary failure; non-transient errors never retry',()=>fixture(async dir=>{
+ const primary=fileError('ENOSPC');let renames=0,unlinks=0;
+ const store=await createOperationalStore(dir,'synthetic',{
+  renameFile:async()=>{renames++;throw primary;},unlinkFile:async()=>{unlinks++;throw fileError('EBUSY');}
+ });
+ await assert.rejects(store.update(s=>{s.observations.probe=1;}),e=>e===primary);
+ assert.deepEqual([renames,unlinks],[1,6]);assert.deepEqual(store.read().observations,{});
+ const remaining=await readdir(dir);assert.equal(remaining.length,1);assert.match(remaining[0],/^operational-.*\.tmp$/);
+ const cleanupError=fileError('EROFS');let cleanupCalls=0;
+ const next=await createOperationalStore(dir,'synthetic',{unlinkFile:async()=>{cleanupCalls++;throw cleanupError;}});
+ await assert.rejects(next.update(s=>{s.observations.probe=2;}),e=>e===cleanupError);assert.equal(cleanupCalls,1);
+}));
+test('file-lock retry: store unlink-only exhaustion returns original error',()=>fixture(async dir=>{
+ const first=fileError('EBUSY');let calls=0;
+ const store=await createOperationalStore(dir,'synthetic',{unlinkFile:async()=>{throw ++calls===1?first:fileError('EBUSY');}});
+ await assert.rejects(store.update(s=>{s.observations.probe=1;}),e=>e===first);assert.equal(calls,6);
+ assert.deepEqual(await readdir(dir),['operational-state.json']);
+}));
+test('file-lock retry: directory probe recovers statfs, open and unlink then removes its temporary file',()=>fixture(async dir=>{
+ let stats=0,opens=0,unlinks=0;
+ const result=await directorySummary(dir,{
+  statFilesystem:async(...args)=>{if(++stats<=2)throw fileError('EACCES');return statfs(...args);},
+  openFile:async(...args)=>{if(++opens<=2)throw fileError('EPERM');return open(...args);},
+  unlinkFile:async(...args)=>{if(++unlinks<=2)throw fileError('EBUSY');return unlink(...args);}
+ });
+ assert.equal(result.writable,true);assert.ok(result.freeBytes>0);assert.deepEqual([stats,opens,unlinks],[3,3,3]);assert.deepEqual(await readdir(dir),[]);
+}));
+test('file-lock retry: directory probe exhaustion and non-transient errors preserve original error',()=>fixture(async dir=>{
+ const first=fileError('EBUSY');let calls=0;
+ await assert.rejects(directorySummary(dir,{unlinkFile:async()=>{throw ++calls===1?first:fileError('EBUSY');}}),e=>e===first);
+ assert.equal(calls,6);const remaining=await readdir(dir);assert.equal(remaining.length,1);assert.match(remaining[0],/^monitor-probe-.*\.tmp$/);
+ for(const [key,code] of [['statFilesystem','ENOSPC'],['openFile','EROFS'],['unlinkFile','EISDIR']]){
+  const error=fileError(code);let attempts=0;
+  await assert.rejects(directorySummary(dir,{[key]:async()=>{attempts++;throw error;}}),e=>e===error);assert.equal(attempts,1);
+ }
+ let attempts=0;const openError=fileError('EACCES');
+ await assert.rejects(directorySummary(dir,{openFile:async()=>{attempts++;throw openError;}}),e=>e===openError);assert.equal(attempts,6);
 }));

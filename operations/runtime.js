@@ -42,7 +42,9 @@ export async function createOperationalRuntime({loaded,logger,transport,now=Date
    catch(error){failed=true;failureEpoch++;throw error;}
   }
  };
- const safely=async work=>{try{return await work();}catch(error){failed=true;failureEpoch++;if(error?.code==='LEDGER_SNAPSHOT_INVALID')await lifecycle.condition('DATA_INVARIANT_FAILURE',true,{component:'device'}).catch(()=>{});logger.log({event:'monitoring_failure',code:'MONITORING_FAILURE',severity:'ERROR'});return null;}};
+ const safely=async work=>{try{return await work();}catch(error){failed=true;failureEpoch++;if(error?.code==='LEDGER_SNAPSHOT_INVALID')await lifecycle.condition('DATA_INVARIANT_FAILURE',true,{component:'device'}).catch(()=>{});
+  const category=[error?.code,error?.cause?.code].find(code=>typeof code==='string'&&/^[A-Z][A-Z0-9_]{1,63}$/.test(code)&&code.trim()===code&&!(loaded.redactionSecrets??[]).some(secret=>typeof secret==='string'&&secret.length>=3&&code.includes(secret)))??'UNKNOWN_ERROR';
+  logger.log({event:'monitoring_failure',code:'MONITORING_FAILURE',severity:'ERROR',category});return null;}};
  const readyBlockers=()=>[...(!loaded.config.monitoring?['MONITORING_CONFIG_REQUIRED']:[]),...(!c.backupDirectory?['BACKUP_DIRECTORY_REQUIRED']:[]),...(!loaded.config.backupPolicyConfigured?['PRODUCTION_BACKUP_POLICY_REQUIRED']:[]),...(c.alertingRequired&&!transport?.configured?['ALERT_CHANNEL_REQUIRED']:[]),...(failed?['MONITORING_UNAVAILABLE']:[]),...(c.alertingRequired&&transport?.configured&&deliveryUnavailable()?['ALERT_DELIVERY_UNAVAILABLE']:[])];
  async function observeReadiness(report){
   if(!started||stopping)return;

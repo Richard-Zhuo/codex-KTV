@@ -7,6 +7,18 @@ import {createRotatingLog} from '../production/rotating-log.js';import {createSa
 import {syntheticTls} from '../test-support/runtime-tls.js';import {renderAdminPage} from '../ui/admin-view.js';
 async function fixture(work){const dir=await mkdtemp(join(tmpdir(),'ktv-stage5d-test-'));try{await work(dir);}finally{await rm(dir,{recursive:true,force:true});}}
 const silent={log(){}};
+test('monitoring failure logs only safe error codes through the production logger',()=>fixture(async dir=>{
+ const secret='synthetic-private-marker',codeSecret='SYNTHETIC_PRIVATE_TOKEN',lines=[],loaded={logDirectory:dir,redactionSecrets:[secret,codeSecret],tls:{cert:''},config:{storeId:'synthetic',ledgerId:'synthetic'}};
+ const ops=await createOperationalRuntime({loaded,logger:createSafeLogger({write:line=>lines.push(line),secrets:loaded.redactionSecrets})});
+ const message=`${secret} C:/private/operational-state.json mysql://user:password@host/db`;
+ for(const [properties,expected] of [[{code:'EPERM'},'EPERM'],[{code:'unsafe/path',cause:{code:'EBUSY'}},'EBUSY'],[{code:'BAD_CODE\n'},'UNKNOWN_ERROR'],[{code:codeSecret},'UNKNOWN_ERROR'],[{code:123},'UNKNOWN_ERROR'],[{},'UNKNOWN_ERROR']]){
+  ops.store.update=async()=>{throw Object.assign(Error(message),properties);};
+  await ops.fatal('PROCESS_FAILURE');
+  const log=JSON.parse(lines.at(-1));assert.equal(log.event,'monitoring_failure');assert.equal(log.code,'MONITORING_FAILURE');assert.equal(log.severity,'ERROR');assert.equal(log.category,expected);
+ }
+ assert.ok(ops.readyBlockers().includes('MONITORING_UNAVAILABLE'));
+ for(const line of lines)for(const value of [secret,codeSecret,'C:/private','mysql://','password','unsafe/path','stack','message'])assert.equal(line.includes(value),false);
+}));
 test('alert delivery deduplicates, retries with backoff, exhausts and recovers without business rollback',()=>fixture(async dir=>{
  let time=Date.now();const store=await createOperationalStore(dir,'synthetic'),life=createIncidentLifecycle({store,scope:'synthetic',logger:silent,now:()=>time}),transport=new FakeAlertTransport({failures:2}),dispatcher=createAlertDispatcher({store,transport,logger:silent,now:()=>time,backoffMs:100});
  const incident=await life.condition('DATABASE_UNAVAILABLE',true,{component:'database',requestId:'r1'});

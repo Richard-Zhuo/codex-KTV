@@ -2,6 +2,19 @@ import {X509Certificate} from 'node:crypto';
 import {statfs,open,unlink} from 'node:fs/promises';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
+const retryDelays=[10,25,50,75,100];
+async function retryFileLock(work){
+ let first;
+ for(let attempt=0;;attempt++){
+  try{return await work();}catch(error){
+   if(!['EPERM','EBUSY','EACCES'].includes(error?.code))throw error;
+   first??=error;
+   if(attempt===retryDelays.length)throw first;
+   await delay(retryDelays[attempt]);
+  }
+ }
+}
 export const MONITOR_DEFAULTS=Object.freeze({intervalMs:10000,probeTimeoutMs:2500,offlineMs:120000,verificationMs:120000,backupMaxAgeMs:86400000,tlsWarnDays:30,tlsErrorDays:14,tlsCriticalDays:7,minFreeBytes:1024*1024*1024,retentionDays:30,maxHistory:500,logMaxBytes:10*1024*1024,logMaxFiles:10,authWindowMs:900000,authFailures:5,alertingRequired:false,alertTransport:'none'});
 export function monitoringConfig(input={}){
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!Object.hasOwn(MONITOR_DEFAULTS,k)&&k!=='backupDirectory'))throw Error('MONITORING_CONFIG_INVALID');
@@ -17,10 +30,15 @@ export function boundedProbe(work,ms){
 export function tlsSummary(pem,hostname,now=Date.now()){
  const cert=new X509Certificate(pem);return {notBefore:new Date(cert.validFrom).toISOString(),notAfter:new Date(cert.validTo).toISOString(),daysRemaining:Math.floor((Date.parse(cert.validTo)-now)/86400000),hostname,hostnameMatches:!!cert.checkHost(hostname)};
 }
-export async function directorySummary(directory){
- const stat=await statfs(directory,{bigint:true}),freeBytes=stat.bavail*stat.bsize;
- const path=join(directory,'monitor-probe-'+randomUUID()+'.tmp');let file;
- try{file=await open(path,'wx',0o600);await file.close();file=null;return {writable:true,freeBytes:Number(freeBytes>BigInt(Number.MAX_SAFE_INTEGER)?BigInt(Number.MAX_SAFE_INTEGER):freeBytes)};}finally{await file?.close();await unlink(path).catch(e=>{if(e.code!=='ENOENT')throw e;});}
+export async function directorySummary(directory,{statFilesystem=statfs,openFile=open,unlinkFile=unlink}={}){
+ const stat=await retryFileLock(()=>statFilesystem(directory,{bigint:true})),freeBytes=stat.bavail*stat.bsize;
+ const path=join(directory,'monitor-probe-'+randomUUID()+'.tmp');let file,failed=false;
+ try{file=await retryFileLock(()=>openFile(path,'wx',0o600));await file.close();file=null;return {writable:true,freeBytes:Number(freeBytes>BigInt(Number.MAX_SAFE_INTEGER)?BigInt(Number.MAX_SAFE_INTEGER):freeBytes)};}
+ catch(error){failed=true;throw error;}
+ finally{
+  try{try{await file?.close();}finally{await retryFileLock(()=>unlinkFile(path)).catch(e=>{if(e.code!=='ENOENT')throw e;});}}
+  catch(error){if(!failed)throw error;}
+ }
 }
 export async function observeWorkflow(lifecycle,record,c,{now=Date.now}={}){
  const context={workflowId:record.id,roomId:record.internalRoomId,component:'device'},time=now();
