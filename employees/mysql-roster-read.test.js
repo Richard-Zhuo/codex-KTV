@@ -39,3 +39,21 @@ test('active roster read uses current transaction and returns only stable attrib
   await assert.rejects(store.listActiveInTransaction(connection({ database: 'wrong' })),
     /目标不一致/);
 });
+
+
+test('后台名册含停用和未关联员工，只有授权管理读取具体授权',async()=>{
+ const store=createMySqlEmployeeStore({pool:{getConnection(){assert.fail('caller transaction only');}},database:'jbhh_ktv_test'});
+ let queries=[];
+ const conn={async query(){return [[{database_name:'jbhh_ktv_test'}]];},async execute(sql){
+  queries.push(sql);if(sql==='DO 0')return [{serverStatus:1}];
+  if(sql.includes('auth_grants'))return [[{principal_id:'p',permission_id:'room.open'}]];
+  if(sql.includes('auth_policy_attributes'))return [[{principal_id:'p',attribute_id:'credit.approval.manager'}]];
+  return [[{principal_id:'p',display_name:'老板娘',enabled:0,account_enabled:1},{principal_id:null,display_name:'未关联员工',enabled:1,account_enabled:null}]];
+ }};
+ const narrow=await store.listAdminEmployeesInTransaction(conn,false);
+ assert.equal(narrow[0].enabled,false);assert.equal(narrow[1].principalId,null);assert.equal(narrow[0].permissionIds,undefined);
+ assert.ok(!queries.some(q=>q.includes('auth_grants')||q.includes('auth_policy_attributes')));
+ queries=[];const full=await store.listAdminEmployeesInTransaction(conn,true);
+ assert.deepEqual(full[0].permissionIds,['room.open']);assert.deepEqual(full[0].policyAttributeIds,['credit.approval.manager']);assert.deepEqual(full[1].permissionIds,[]);
+ assert.ok(queries.some(q=>q.includes('LEFT JOIN')));
+});

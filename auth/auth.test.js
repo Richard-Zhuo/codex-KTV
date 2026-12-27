@@ -129,3 +129,44 @@ test('老板重置其他员工密码，在同一事务认证、哈希、撤销�
  assert.equal(await verifyPassword('synthetic-new-password',credential),true);assert.equal(await verifyPassword('synthetic-old-password',credential),false);assert.deepEqual(revoked,['old-one','old-two']);assert.equal(await service.authenticateSession(issueSessionToken().token),null);
  assert.deepEqual(events.at(-1),{principalId:target,sessionId:session,eventType:'credential-rotated',reasonCode:'owner-password-reset'});assert.ok(!JSON.stringify(events).includes('synthetic-new-password'));
 });
+
+
+test('后台权限原子同步：白名单、事务内授权、自锁、实时生效和审计回滚',async()=>{
+ const actor='00000000-0000-4000-8000-000000000002',target='00000000-0000-4000-8000-000000000001',digest=Buffer.alloc(32,9);
+ let data={grants:{[actor]:['backend.view','identity.manage'],[target]:['room.clean']},attributes:{[actor]:[],[target]:[]},configured:{[actor]:true,[target]:false},events:[]};
+ let revoked=false, failAudit=false, locks=[];
+ const store={async runTransaction(work){
+   const before=structuredClone(data);
+   const tx={
+    locateSessionByDigest:async()=>({principalId:actor,sessionId:'actor-session'}),
+    lockAccount:async id=>{locks.push(id);return data.grants[id]&&{principalId:id,enabled:id===actor,credentialVersion:'1',policyAttributesConfigured:data.configured[id]};},
+    lockSessionById:async()=>({principalId:actor,sessionId:'actor-session',tokenDigest:digest,credentialVersion:'1',revoked,idleExpiresAt:'2099-01-01T00:00:00.000000Z',absoluteExpiresAt:'2099-01-02T00:00:00.000000Z'}),
+    listGrants:async id=>[...data.grants[id]],listPolicyAttributes:async id=>[...data.attributes[id]],
+    readDbNow:async()=> '2026-12-27T00:00:00.000000Z',
+    lockEmployeeForPermissionManagement:async id=>[actor,target].includes(id),
+    addGrant:async(id,g)=>{data.grants[id].push(g);return true;},
+    removeGrant:async(id,g)=>{data.grants[id]=data.grants[id].filter(v=>v!==g);return true;},
+    configurePolicyAttributes:async id=>{data.configured[id]=true;},
+    addPolicyAttribute:async(id,a)=>{data.attributes[id].push(a);return true;},
+    removePolicyAttribute:async(id,a)=>{data.attributes[id]=data.attributes[id].filter(v=>v!==a);return true;},
+    appendEvent:async e=>{data.events.push(e);},appendPolicyAttributeEvent:async e=>{data.events.push(e);if(failAudit)throw Error('audit failure');}
+   };
+   try{return await work(tx);}catch(error){data=before;throw error;}
+ }};
+ const auth=createAuthService({store,rateLimiter:createMemoryLoginRateLimiter()});
+ const body={targetPrincipalId:target,permissionIds:['room.open','report.view'],policyAttributeIds:['credit.approval.manager','credit.approval.boss','rounding.self.excess','expense.approval.boss']};
+ const save=input=>auth.saveEmployeePermissions(input,{tokenDigest:digest});
+ for(const bad of [{...body,role:'老板'},{...body,permissionIds:['*']},{...body,policyAttributeIds:['fake']},{...body,permissionIds:['room.open','room.open']}])await assert.rejects(save(bad),TypeError);
+ for(const ids of [['identity.manage'],['backend.view']])await assert.rejects(save({...body,targetPrincipalId:actor,permissionIds:ids}),error=>error.reason==='self-lockout');
+ const before=structuredClone(data);failAudit=true;
+ await assert.rejects(save(body),/audit failure/);assert.deepEqual(data,before);
+ failAudit=false;locks=[];assert.deepEqual(await save(body),{ok:true});assert.deepEqual(locks.slice(0,2),[target,actor]);
+ assert.deepEqual(data.grants[target],['report.view','room.open']);assert.deepEqual(data.attributes[target],[...body.policyAttributeIds].sort());
+ assert.ok(data.events.some(e=>e.eventType==='grant-removed'&&e.reasonCode==='room.clean'&&e.sessionId==='actor-session'));
+ assert.ok(data.events.some(e=>e.eventType==='policy-attribute-granted'&&e.actorPrincipalId===actor));
+ const count=data.events.length;await save(body);assert.equal(data.events.length,count);
+ await save({...body,permissionIds:[],policyAttributeIds:[]});assert.deepEqual(data.grants[target],[]);assert.deepEqual(data.attributes[target],[]);
+ data.grants[actor]=['backend.view'];await assert.rejects(save(body),error=>error.reason==='identity-management-required');
+ data.grants[actor]=['identity.manage'];await assert.rejects(save(body),error=>error.reason==='identity-management-required');
+ data.grants[actor]=['backend.view','identity.manage'];revoked=true;await assert.rejects(save(body),error=>error.reason==='identity-management-required');
+});

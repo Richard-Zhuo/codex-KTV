@@ -316,3 +316,10 @@ body[data-app-entry="staff"] .formal-brand{font-size:24px;gap:6px}.page-title-ro
 
 .room-move-actions{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .action-grid .room-move-actions button:last-child{grid-column:auto}.action-grid .room-move-actions button:only-child{grid-column:1/-1}
+
+/* 正式后台折叠栏目与权限表单 */
+.admin-section > summary, .admin-section details > summary { cursor: pointer; font-size: 1.15rem; font-weight: 700; padding: .65rem 0; }
+.admin-section fieldset { min-width: 0; border: 1px solid var(--line, #888); border-radius: 10px; padding: .65rem; margin: .65rem 0; }
+.admin-section .admin-check { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.admin-section .admin-check input { width: 24px; height: 24px; flex: 0 0 24px; }
+.admin-section [hidden] { display: none !important; }

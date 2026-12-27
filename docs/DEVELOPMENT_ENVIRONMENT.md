@@ -1,3 +1,7 @@
+## 2026-12-27 正式管理后台定向复验
+
+运行 `node --test entry.test.js ui/admin-entry.test.js ui/admin-approval-flow.test.js http/admin-query.test.js http/auth.test.js auth/auth.test.js auth/session-revalidation.test.js employees/mysql-roster-read.test.js ui/report-polish.test.js shared/release-allowlist.test.js`。真实权限持久化复验使用专用 `jbhh_ktv_test` 的 `employees/mysql-roster.integration.test.js`，不得连接生产库。HTTPS 真实测试 `production/http-security.test.js` 需可启动系统证书工具的环境。
+
 ## 2026-12-26 运营优化定向测试
 
 转房／合并核心定向：`npm test -- --test-isolation=none ledger/trusted-open.test.js ledger/command-policy.test.js recovery/invariants.test.js http/auth.test.js ui/ops-polish.test.js shared/release-allowlist.test.js`。常规隔离复验使用 `node --test` 加同一测试清单；真实 MySQL、设备绑定与手机验收另计，且不得把同进程结果冒充真实集成证据。

@@ -184,3 +184,17 @@ test('后台零售挂账显示联系人、映射申请人及金额，保留同�
  const own=projectAdminSnapshot(h,context(['backend.view','credit.approve'],['credit.approval.manager'],uuid)).view.reviewQueue.find(x=>x.type==='credit');
  assert.equal(own.canApprove,false);
 });
+
+
+test('后台姓名、订单金额与目录、权限投影分别受显式授权控制',()=>{
+ const h=head(),employees=[{principalId:'actor-a',displayName:'卓老板',enabled:true,permissionIds:['backend.view','identity.manage'],policyAttributeIds:['credit.approval.boss']},{principalId:'actor-b',displayName:'老板娘',enabled:false,permissionIds:['room.open'],policyAttributeIds:[]}];
+ Object.assign(h.state.orders[0],{time:'2026-12-27T12:05:00Z',base:23600});
+ const narrow=projectAdminSnapshot(h,context(['backend.view']),{employees}).view;
+ assert.equal(narrow.accountName,'卓老板');assert.equal(narrow.permissionManagement,undefined);assert.equal(narrow.catalog,undefined);assert.equal(narrow.orders,undefined);
+ const full=projectAdminSnapshot(h,context(['backend.view','identity.manage','catalog.manage','report.view','inventory.approve']),{employees}).view;
+ assert.equal(full.orders[0].amount,23600);assert.equal(full.orders[0].id,undefined);assert.equal(full.orders[0].time,'2026-12-27T12:05:00Z');
+ assert.equal(full.reviewQueue[0].applicantName,'老板娘');assert.equal(full.permissionManagement[1].enabled,false);
+ assert.deepEqual(full.permissionManagement[0].policyAttributeIds,['credit.approval.boss']);
+ assert.ok(full.catalog.products[0].saleOptions.length);assert.ok(Number.isSafeInteger(full.catalog.packages[0].basePriceCents));
+ assert.throws(()=>projectAdminSnapshot(h,context(['identity.manage']),{employees}),AuthorizationDenied);
+});

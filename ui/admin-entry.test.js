@@ -180,3 +180,50 @@ test('self exceptional rounding enables rejection but blocks approval in the adm
   assert.throws(() => renderAdminDecisionDialog(review, 'approve'), TypeError);
   assert.match(renderAdminDecisionDialog(review, 'reject'), /id="admin-decision"/);
 });
+
+
+test('后台默认折叠、姓名和北京时间业务标签、权限按人选择且不显示裸标识',()=>{
+ const s=snapshot(7),actor='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002';
+ Object.assign(s.view,{accountName:'卓老板',orders:[{id:other,room:'V01',time:'2026-12-27T12:05:00Z',status:'营业中',amount:23600}],
+ catalog:{products:[],packages:[]},permissionManagement:[{principalId:actor,displayName:'卓老板',enabled:true,permissionIds:['backend.view','identity.manage'],policyAttributeIds:[]},{principalId:other,displayName:'老板娘',enabled:false,permissionIds:[],policyAttributeIds:[]}],
+ reviewQueue:[{type:'inventory',id:other,product:'bw',applicantName:'老板娘',submittedByPrincipalId:other,canDecide:false}]});
+ const model={phase:'ready',session:{principalId:actor,permissionIds:['backend.view','identity.manage','catalog.manage']},snapshot:s};
+ const html=renderAdminPage(model);
+ for(const title of ['经营概览','其他人的待审批事项','订单基本状态','目录维护','权限管理'])assert.ok(html.includes('<details class="admin-section panel"><summary>'+title));
+ assert.doesNotMatch(html,/<details[^>]*\sopen(?:\s|>)/);assert.match(html,/当前账号 卓老板/);assert.match(html,/12\/27 20:05 · V01 · 营业中 · ¥236.00/);
+ assert.match(html,/全部人员/);assert.match(html,/老板娘 · 停用/);assert.match(html,/value="backend.view" checked disabled/);assert.match(html,/value="identity.manage" checked disabled/);
+ assert.match(html,/credit.approval.manager/);assert.match(html,/expense.approval.boss/);assert.doesNotMatch(html,/00000000-0000-4000-8000-000000000001/);
+ assert.doesNotMatch(renderAdminPage({...model,session:{principalId:actor,permissionIds:['backend.view']}}),/保存权限|目录维护/);
+});
+
+test('正式目录表单三种命令使用原可信流程和刷新',async()=>{
+ let rev=7, grants=['backend.view','catalog.manage'];const calls=[],handlers={};
+ const fields=new URLSearchParams([['id','test_product'],['name','商品'],['category','小吃'],['baseUnit','份'],['inventoryManaged','on'],['active','on'],['sellable','on'],['sortOrder','5'],['optionId','single'],['optionName','单份'],['optionQuantity','1'],['optionPrice','12.34'],['basePriceCents','100'],['includedValueCents','20']]);
+ const app={innerHTML:'',addEventListener(type,fn){handlers[type]=fn;}};
+ const client={async getSession(){return {principalId:'actor',permissionIds:grants};},async getAdminSnapshot(){const s=snapshot(rev);s.view.catalog={products:[],packages:[]};return s;},async login(){},async logout(){},async executeCommand(action,request){calls.push({action,request});return {result:{status:'committed',revision:++rev}};}};
+ const mounted=mountAdminApp({app,client,journal:memoryJournal(),randomUUID:()=> 'catalog-operation-'+rev,readManagementForm:()=>fields,eventTarget:{addEventListener(){}}});
+ await new Promise(resolve=>setImmediate(resolve));
+ for(const action of ['createCatalogProduct','updateCatalogProduct','updateCatalogPackage']) await handlers.submit({target:{dataset:{catalogAction:action,id:'existing'}},preventDefault(){}});
+ assert.deepEqual(calls.map(c=>c.action),['createCatalogProduct','updateCatalogProduct','updateCatalogPackage']);
+ assert.deepEqual(calls.map(c=>c.request.expectedRevision),[7,8,9]);
+ assert.equal(calls[0].request.payload.saleOptions[0].priceCents,1234);assert.equal(calls[2].request.payload.priceCents,12000);
+ assert.equal(mounted.state.getState().snapshot.revision,10);
+ grants=['backend.view'];await mounted.state.reconnect();await handlers.submit({target:{dataset:{catalogAction:'createCatalogProduct'}},preventDefault(){}});assert.equal(calls.length,3);
+});
+
+
+test('权限选择、按人筛选、保存本人保留双权限并刷新服务端快照',async()=>{
+ const actor='00000000-0000-4000-8000-000000000001',handlers={},calls=[];
+ let reads=0;const permissionIds=['backend.view','identity.manage'];
+ const rows=[{hidden:false,dataset:{reviewPersonIndex:'0'}},{hidden:false,dataset:{reviewPersonIndex:'1'}}];
+ const forms=[{hidden:true,dataset:{permissionIndex:'0'}},{hidden:true,dataset:{permissionIndex:'1'}}];
+ const app={innerHTML:'',addEventListener(type,fn){handlers[type]=fn;},querySelectorAll(sel){return sel.includes('review')?rows:forms;}};
+ const client={async getSession(){return {principalId:actor,permissionIds};},async getAdminSnapshot(){reads++;const s=snapshot(7);s.view.permissionManagement=[{principalId:actor,displayName:'卓老板',enabled:true,permissionIds,policyAttributeIds:[]}];return s;},async login(){},async logout(){},async executeCommand(){assert.fail('权限保存不是账本命令');},async saveEmployeePermissions(body){calls.push(body);return {ok:true};}};
+ mountAdminApp({app,client,journal:memoryJournal(),readManagementForm:()=>new URLSearchParams([['permissionIds','room.open'],['policyAttributeIds','credit.approval.manager']]),eventTarget:{addEventListener(){}}});
+ await new Promise(resolve=>setImmediate(resolve));
+ handlers.change({target:{value:'1',hasAttribute:name=>name==='data-review-person'}});assert.deepEqual(rows.map(r=>r.hidden),[true,false]);
+ handlers.change({target:{value:'0',hasAttribute:name=>name==='data-permission-person'}});assert.deepEqual(forms.map(r=>r.hidden),[false,true]);
+ await handlers.submit({target:{dataset:{permissionIndex:'0'}},preventDefault(){}});
+ assert.deepEqual(calls,[{targetPrincipalId:actor,permissionIds:['room.open','backend.view','identity.manage'],policyAttributeIds:['credit.approval.manager']}]);
+ assert.equal(reads,2);assert.match(app.innerHTML,/权限已保存/);
+});

@@ -1,3 +1,7 @@
+## 正式管理后台（2026-12-27）
+
+员工库存的商品与其他库存默认折叠；告急与待审直出。正式后台各栏目默认折叠，姓名和业务订单标签取代可见内部标识。按人筛选只改变已授权待审批视图，不产生新审批资格。目录维护复用三项正式命令；权限管理需同时具备 backend.view 与 identity.manage，原子保存常规权限与四项独立审批资格，禁止撤销本人后台查看或权限管理资格，不关联岗位。未关联账号的员工只列名，不可分配权限。
+
 ## B5-B2B manual non-production OSS probe (2026-10-23)
 
 Reuse B1/B2A behind a dedicated interactive Owner-authorized session. Default/offline and

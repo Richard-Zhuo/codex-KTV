@@ -3,7 +3,21 @@ import { createEmployeeServerState } from './server-state.js';
 import { createEmployeeCommandFlow } from './command-flow.js';
 import { createPendingCommandJournal } from './pending-command-journal.js';
 import { prepareAdminDecision } from './admin-approval.js';
-import { renderAdminDecisionDialog, renderAdminPage } from './admin-view.js';
+import { catalogOptionRow, renderAdminDecisionDialog, renderAdminPage } from './admin-view.js';
+
+export function prepareCatalogForm(action,id,fields) {
+  const str=name=>String(fields.get(name)??'').trim();
+  const integer=name=>Number(str(name));
+  const cents=name=>Math.round(Number(str(name))*100);
+  const base={id:action==='createCatalogProduct'?str('id'):id,name:str('name'),active:fields.has('active'),sortOrder:integer('sortOrder')};
+  if(action==='updateCatalogPackage') {
+    const basePriceCents=cents('basePriceCents'),includedValueCents=cents('includedValueCents');
+    return {...base,basePriceCents,includedValueCents,priceCents:basePriceCents+includedValueCents};
+  }
+  if(!['createCatalogProduct','updateCatalogProduct'].includes(action))throw new TypeError('目录命令无效');
+  const ids=fields.getAll('optionId'), names=fields.getAll('optionName'), quantities=fields.getAll('optionQuantity'), prices=fields.getAll('optionPrice');
+  return {...base,sellable:fields.has('sellable'),saleOptions:ids.map((id,i)=>({id,name:names[i],baseQuantity:Number(quantities[i]),priceCents:Math.round(Number(prices[i])*100)})),...(action==='createCatalogProduct'?{category:str('category'),baseUnit:str('baseUnit'),inventoryManaged:fields.has('inventoryManaged')}: {})};
+}
 
 export function mountAdminApp({
   app,
@@ -11,6 +25,7 @@ export function mountAdminApp({
   eventTarget = globalThis.window,
   readLoginForm = form => new FormData(form),
   readDecisionForm = form => new FormData(form),
+  readManagementForm = form => new FormData(form),
   journal = createPendingCommandJournal(),
   randomUUID = () => crypto.randomUUID(),
   confirmLogout = message => globalThis.window?.confirm?.(message) ?? false,
@@ -30,6 +45,7 @@ export function mountAdminApp({
   let principalId = null;
   let activeDecision = null;
   let lastError = null;
+  let permissionBusy = false, permissionSaved = false;
 
   function closeDecision() {
     activeDecision = null;
@@ -41,6 +57,7 @@ export function mountAdminApp({
       closeDecision();
       flow.suspend();
       principalId = null;
+      permissionSaved = false;
       lastError = null;
     } else if (model.phase !== 'ready') {
       closeDecision();
@@ -52,16 +69,52 @@ export function mountAdminApp({
       lastError = null;
     }
     app.innerHTML = renderAdminPage(model, {
-      flowStatus: flow.getStatus(), lastError
+      flowStatus: flow.getStatus(), lastError, permissionBusy, permissionSaved
     });
   }
   state.subscribe(display);
   display(state.getState());
 
   app.addEventListener('submit', async event => {
+    const form = event.target;
+    if (form?.dataset?.catalogAction || form?.dataset?.permissionIndex !== undefined) {
+      event.preventDefault();
+      const model = state.getState();
+      if (permissionBusy || !state.isWritable() || flow.getStatus().phase !== 'idle') return;
+      lastError=null; permissionSaved=false;
+      try {
+        const fields=readManagementForm(form);
+        if (form.dataset.catalogAction) {
+          if (!model.session.permissionIds.includes('catalog.manage') || !model.snapshot.view.catalog) return;
+          const action=form.dataset.catalogAction;
+          const command=prepareCatalogForm(action,form.dataset.id,fields);
+          const outcome=await flow.submit(action,command);
+          lastError=outcome.error??null;
+        } else {
+          if (!['backend.view','identity.manage'].every(id=>model.session.permissionIds.includes(id))) return;
+          const index=Number(form.dataset.permissionIndex);
+          const employee=model.snapshot.view.permissionManagement?.[index];
+          if (!employee?.principalId || !Number.isSafeInteger(index) || index<0) return;
+          const permissionIds=fields.getAll('permissionIds');
+          // Disabled self-lockout checkboxes are intentionally not submitted by FormData.
+          if(employee.principalId===model.session.principalId) for(const id of ['backend.view','identity.manage']) if(!permissionIds.includes(id))permissionIds.push(id);
+          permissionBusy=true;
+          display(model);
+          try {
+            const result=await api.saveEmployeePermissions({targetPrincipalId:employee.principalId,permissionIds,policyAttributeIds:fields.getAll('policyAttributeIds')});
+            if(result?.ok!==true)throw new HttpApiError('internal_error',200);
+            permissionSaved=true;
+          } finally {
+            // Even an unknown transport outcome requires a fresh server read before new writes.
+            try { await state.reconnect(); } finally { permissionBusy=false; }
+          }
+        }
+      } catch(error) { lastError=error; }
+      display(state.getState());
+      return;
+    }
     if (event.target?.id !== 'admin-login') return;
     event.preventDefault();
-    const form = event.target;
     const submit = form.querySelector?.('[type=submit]');
     if (submit) submit.disabled = true;
     const fields = readLoginForm(form);
@@ -70,9 +123,29 @@ export function mountAdminApp({
       String(fields.get('password') ?? ''));
   });
 
+  app.addEventListener('change', event=>{
+    const target=event.target;
+    if(target?.hasAttribute?.('data-review-person')) for(const row of app.querySelectorAll('[data-review-person-index]')) row.hidden=!!target.value&&row.dataset.reviewPersonIndex!==target.value;
+    if(target?.hasAttribute?.('data-permission-person')) for(const form of app.querySelectorAll('[data-permission-index]')) form.hidden=form.dataset.permissionIndex!==target.value;
+  });
+  app.addEventListener('input',event=>{
+    const form=event.target?.closest?.('form[data-catalog-action="updateCatalogPackage"]');
+    if(form) {
+      const value=Math.round(Number(form.elements.basePriceCents.value)*100)+Math.round(Number(form.elements.includedValueCents.value)*100);
+      form.elements.priceCents.value=(value/100).toFixed(2);
+    }
+  });
   app.addEventListener('click', async event => {
     const target = event.target?.closest?.('[data-action]');
     const action = target?.dataset?.action;
+    if(permissionBusy)return;
+    if(['adminAddOption','adminRemoveOption'].includes(action)) {
+      event.preventDefault();
+      if(!state.isWritable()||flow.getStatus().phase!=='idle'||!state.getState().session.permissionIds.includes('catalog.manage'))return;
+      if(action==='adminAddOption')target.closest('form').querySelector('[data-catalog-options]').insertAdjacentHTML('beforeend',catalogOptionRow({id:'',name:'',baseQuantity:1,priceCents:0}));
+      else target.closest('[data-catalog-option]').remove();
+      return;
+    }
     if (!['adminLogout', 'adminRefresh', 'adminDecide',
       'adminRetryUnknown', 'adminRefreshKnown'].includes(action)) return;
     event.preventDefault();
@@ -130,7 +203,7 @@ export function mountAdminApp({
     event.preventDefault();
     const selected = activeDecision;
     const model = state.getState();
-    if (!selected || !state.isWritable() || flow.getStatus().phase !== 'idle') {
+    if (!selected || permissionBusy || !state.isWritable() || flow.getStatus().phase !== 'idle') {
       closeDecision();
       return;
     }

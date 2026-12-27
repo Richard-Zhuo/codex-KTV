@@ -4,6 +4,7 @@ import { isHttpCommand } from './registry.js';
 import { projectStoreSnapshot, projectFinancialReport } from './query.js';
 import { projectEmployeeWorkspace } from './staff-query.js';
 import { projectAdminSnapshot } from './admin-query.js';
+import { validPermissionUpdate } from '../auth/service.js';
 import { requireTrustedPermission } from '../shared/identity.js';
 
 const forbiddenFields = new Set([
@@ -65,6 +66,16 @@ export function createHttpApi(options) {
           await options.authService.resetEmployeePassword(body,session.credential);
           sendJson(res,200,{ok:true},{'X-Request-Id':requestId});return true;
         }
+        if (path === '/api/v1/admin/permissions') {
+          const session = await auth.resolve(req);
+          auth.requireCsrf(req,session);
+          if (req.method !== 'POST' || url.search || typeof options.authService.saveEmployeePermissions !== 'function') throw new HttpBoundaryError('invalid_input');
+          if (!['backend.view','identity.manage'].every(id=>session.permissionIds.includes(id))) throw new HttpBoundaryError('authorization_denied');
+          const body = await readJson(req);
+          if (!validPermissionUpdate(body)) throw new HttpBoundaryError('invalid_input');
+          await options.authService.saveEmployeePermissions(body,session.credential);
+          sendJson(res,200,{ok:true},{'X-Request-Id':requestId}); return true;
+        }
         if (path.startsWith('/api/v1/commands/')) {
           const session = await auth.resolve(req);
           auth.requireCsrf(req, session);
@@ -84,8 +95,9 @@ export function createHttpApi(options) {
             async (context, connection) => {
               requireTrustedPermission(context,'backend.view');
               const head=await (options.deviceSnapshot ? options.deviceSnapshot(connection, await store.readInTransaction(connection)) : store.readInTransaction(connection));
-              const employees=options.employeeStore && context.permissionIds.includes('credit.approve') ?
-                await options.employeeStore.listActiveInTransaction(connection) : [];
+              const employees=options.employeeStore ? await (options.employeeStore.listAdminEmployeesInTransaction ?
+                options.employeeStore.listAdminEmployeesInTransaction(connection,context.permissionIds.includes('identity.manage')) :
+                options.employeeStore.listActiveInTransaction(connection)) : [];
               return projectAdminSnapshot(head,context,{employees});
             });
           if(options.operationalSnapshot)projected.view.operations=options.operationalSnapshot();

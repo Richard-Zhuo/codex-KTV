@@ -13,6 +13,7 @@ import { applyPolicyAttributeMigration, policyAttributeTables } from '../test-su
 import { acquireMySqlFixtureLock } from '../test-support/mysql-fixture-lock.js';
 import { createAuthService } from '../auth/service.js';
 import { createMySqlAuthStore } from '../auth/mysql-store.js';
+import { digestSessionToken } from '../auth/session-token.js';
 import { createMemoryLoginRateLimiter } from '../auth/rate-limit.js';
 
 const testUrl = process.env.LEDGER_MYSQL_TEST_URL;
@@ -286,6 +287,34 @@ test('MySQL 8.4 InnoDB employee roster foundation in jbhh_ktv_test',
         const employee = await create('Synthetic Audit Shape');
         await assert.rejects(pool.execute('INSERT INTO '+table('employee_events')+
           " (employee_id,actor_principal_id,event_type) VALUES (?,?,'principal-linked')",[employee.employeeId,actorPrincipalId]),error=>error.code==='ER_CHECK_CONSTRAINT_VIOLATED');
+      });
+      await t.test('后台权限保存使用真实事务、审计表及既有会话实时授权',async()=>{
+        const target=await account(), targetLogin='synthetic-roster-'+accountCounter;
+        const employee=await create('权限维护测试员工');
+        await roster.linkPrincipal({employeeId:employee.employeeId,principalId:target},context);
+        await auth.grantPermission({principalId:actorPrincipalId,permissionId:'backend.view'});
+        await auth.grantPermission({principalId:actorPrincipalId,permissionId:'identity.manage'});
+        const actorLogin=await auth.login({loginIdentifier:'synthetic-roster-1',password:'synthetic-roster-password'});
+        const targetSession=await auth.login({loginIdentifier:targetLogin,password:'synthetic-roster-password'});
+        const credential={tokenDigest:digestSessionToken(actorLogin.token)};
+        assert.equal(actorLogin.ok,true);assert.equal(targetSession.ok,true);
+        const body={targetPrincipalId:target,permissionIds:['room.open'],policyAttributeIds:['credit.approval.manager']};
+        await auth.saveEmployeePermissions(body,credential);
+        assert.deepEqual((await auth.authenticateSession(targetSession.token)).permissionIds,['room.open']);
+        const [grantEvents]=await pool.execute('SELECT session_id,reason_code FROM '+table('auth_events')+' WHERE principal_id=? AND event_type=?',[target,'grant-added']);
+        assert.equal(grantEvents[0].reason_code,'room.open');assert.ok(grantEvents[0].session_id);
+        const [attributes]=await pool.execute('SELECT actor_principal_id,policy_attribute_id FROM '+table('auth_events')+' WHERE principal_id=? AND event_type=?',[target,'policy-attribute-granted']);
+        assert.deepEqual(attributes.map(a=>[a.actor_principal_id,a.policy_attribute_id]),[[actorPrincipalId,'credit.approval.manager']]);
+        const connection=await pool.getConnection();
+        try {
+          await connection.beginTransaction();
+          const rows=await createMySqlEmployeeStore({pool,database}).listAdminEmployeesInTransaction(connection,true);
+          const entry=rows.find(e=>e.principalId===target);
+          assert.deepEqual(entry.permissionIds,['room.open']);assert.deepEqual(entry.policyAttributeIds,['credit.approval.manager']);
+          await connection.rollback();
+        } finally {connection.release();}
+        await auth.saveEmployeePermissions({...body,permissionIds:[],policyAttributeIds:[]},credential);
+        assert.deepEqual((await auth.authenticateSession(targetSession.token)).permissionIds,[]);
       });
       await runEmployeeResolverIntegrationTests(t,{pool,database,roster,context,create,account,snapshot,readEvents,makeRoster:service,ownedPool});
       await runPrincipalEmployeeResolverIntegrationTests(t,{pool,database,roster,context,create,auth,snapshot,makeRoster:service,ownedPool});

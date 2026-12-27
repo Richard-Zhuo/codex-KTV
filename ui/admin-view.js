@@ -1,4 +1,5 @@
 import { deviceProgressLabel } from './device-progress.js';
+import { PERMISSION_DEFINITIONS } from '../shared/identity.js';
 import { adminDecisionNeedsNote } from './admin-approval.js';
 
 const labels = Object.freeze({
@@ -21,6 +22,10 @@ const numberText = value => Number.isSafeInteger(value) ?
 const line = (label, value) => value === undefined || value === null ||
   value === '' ? '' : `<p><span class="muted">${escapeAdminText(label)}：</span>${escapeAdminText(value)}</p>`;
 
+function applicantName(item) {
+  const name=item.applicantName??(item.type==='gift'?item.requestedBy:null);
+  return typeof name==='string' && name.trim() && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(name)?name:'员工姓名待核对';
+}
 function reviewCard(item, index, writable) {
   const title = labels[item.type] ?? '待审核';
   const detail = item.type === 'roomRecovery' ?
@@ -39,13 +44,13 @@ function reviewCard(item, index, writable) {
     `<div class="inline-actions"><button class="primary" type="button" data-action="adminDecide" data-index="${index}" data-decision="approve"${item.canApprove === true ? '' : ' disabled'}>批准</button><button class="danger" type="button" data-action="adminDecide" data-index="${index}" data-decision="reject"${item.canReject === true ? '' : ' disabled'}>驳回</button></div>` :
     writable && item.canDecide === false ?
       '<p class="muted">当前账号不能审核此申请；本人申请还需独立的自审资格。</p>' : '';
-  return `<article class="panel admin-review" data-review-type="${escapeAdminText(item.type)}" data-review-id="${escapeAdminText(item.id ?? item.orderId)}"><div class="split"><h3>${escapeAdminText(title)}</h3><span class="badge">待处理</span></div><p>${escapeAdminText(detail)}</p>${line('说明', note)}${item.evidencePhoto || item.proof ? '<p class="muted">含图片证据</p>' : ''}${item.type === 'gift' ? line('申请人', item.requestedBy) : ''}${item.type==='credit'?line('申请人',item.applicantName??'员工姓名待核对')+line('联系人',[item.name,item.phone].filter(Boolean).join(' · ')):item.kind==='retail'?'':line('提交人标识', item.submittedByPrincipalId)}${actions}</article>`;
+  return `<article class="panel admin-review" data-review-type="${escapeAdminText(item.type)}"><div class="split"><h3>${escapeAdminText(title)}</h3><span class="badge">待处理</span></div><p>${escapeAdminText(detail)}</p>${line('说明', note)}${item.evidencePhoto || item.proof ? '<p class="muted">含图片证据</p>' : ''}${item.type==='credit'?line('申请人',applicantName(item))+line('联系人',[item.name,item.phone].filter(Boolean).join(' · ')):line('申请人',applicantName(item))}${actions}</article>`;
 }
 
 function simpleRows(title, items, render) {
   if (!Array.isArray(items)) return '';
-  return `<section class="admin-section"><div class="section-title"><h2>${escapeAdminText(title)}</h2><span>${items.length} 项</span></div>${items.length ?
-    items.map(render).join('') : '<p class="muted">当前没有记录。</p>'}</section>`;
+  return `<details class="admin-section panel"><summary>${escapeAdminText(title)} · ${items.length} 项</summary>${items.length ?
+    items.map(render).join('') : '<p class="muted">当前没有记录。</p>'}</details>`;
 }
 
 const errorMessages = Object.freeze({
@@ -77,7 +82,43 @@ function commandNotice(flowStatus, error) {
   return details || warning ? `<section class="notice" role="alert">${details}${warning}</section>` : '';
 }
 
-function dashboard(model, { flowStatus, lastError } = {}) {
+const policyLabels = {'credit.approval.manager':'≤1000元挂账店长审批','credit.approval.boss':'>1000元挂账老板审批','rounding.self.excess':'超档抹零老板审批','expense.approval.boss':'>500元报销老板审批'};
+const esc=escapeAdminText;
+const check=(name,label,selected,disabled=false,value='on')=>`<label class="admin-check">${esc(label)}<input type="checkbox" name="${name}" value="${esc(value)}"${selected?' checked':''}${disabled?' disabled':''}></label>`;
+const input=(name,label,value='',extra='')=>`<label>${label}<input name="${name}" value="${esc(value)}" ${extra}></label>`;
+const moneyInput=(name,label,value=0,extra='')=>input(name,label,numberText(value),`type="number" min="0" step="0.01" required ${extra}`);
+export function catalogOptionRow(option={id:'single',name:'单份',baseQuantity:1,priceCents:0}) {
+ return `<fieldset data-catalog-option>${input('optionId','规格标识',option.id,'required maxlength="40" pattern="[A-Za-z][A-Za-z0-9._-]*"')}${input('optionName','规格名称',option.name,'required maxlength="30"')}${input('optionQuantity','基础数量',option.baseQuantity,'type="number" min="1" step="1" required')}${moneyInput('optionPrice','售价（元）',option.priceCents)}<button type="button" class="secondary" data-action="adminRemoveOption">删除此规格</button></fieldset>`;
+}
+function productForm(product,writable) {
+ const create=!product, item=product??{active:true,sellable:true,inventoryManaged:true,sortOrder:500,saleOptions:[{id:'single',name:'单份',baseQuantity:1,priceCents:0}]};
+ return `<form data-catalog-action="${create?'createCatalogProduct':'updateCatalogProduct'}" data-id="${esc(item.id)}"><fieldset ${writable?'':'disabled'}>
+ ${create?input('id','稳定商品标识','','required maxlength="40" pattern="[a-z][a-z0-9._-]*"'):''}
+ ${input('name','商品名称',item.name,'required maxlength="80"')}
+ ${create?input('category','分类','','required maxlength="40"')+input('baseUnit','库存基础单位','','required maxlength="20"')+check('inventoryManaged','管理库存（新增后未建账）',true):''}
+ ${check('active','启用',item.active!==false)}${check('sellable','允许销售',item.sellable===true)}
+ ${input('sortOrder','排序',item.sortOrder??0,'type="number" step="1" required')}
+ <div data-catalog-options>${(item.saleOptions??[]).map(catalogOptionRow).join('')}</div><button type="button" class="secondary" data-action="adminAddOption">添加销售规格</button>
+ <button type="submit" class="primary">${create?'新增商品':'保存商品'}</button></fieldset></form>`;
+}
+function catalogPanel(catalog,writable) {
+ return `<details class="admin-section panel"><summary>目录维护</summary><details><summary>新增商品</summary>${productForm(null,writable)}</details><h3>商品</h3>${catalog.products.map(item=>`<details><summary>${esc(item.name)} · ${item.active===false?'停用':'启用'}</summary>${productForm(item,writable)}</details>`).join('')}<h3>套餐</h3>${catalog.packages.map(item=>`<details><summary>${esc(item.name)}</summary><form data-catalog-action="updateCatalogPackage" data-id="${esc(item.id)}"><fieldset ${writable?'':'disabled'}>${input('name','套餐名称',item.name,'required maxlength="80"')}${moneyInput('basePriceCents','基础房费（元）',item.basePriceCents)}${moneyInput('includedValueCents','赠饮参考值（元）',item.includedValueCents??0)}${moneyInput('priceCents','套餐总价（元）',item.priceCents,'readonly')}${check('active','启用',item.active!==false)}${input('sortOrder','排序',item.sortOrder??0,'required type="number" min="0" step="1"')}<button type="submit" class="primary">保存套餐</button></fieldset></form></details>`).join('')}</details>`;
+}
+function permissionPanel(employees,session,writable) {
+ return `<details class="admin-section panel"><summary>权限管理</summary><label>选择员工<select data-permission-person><option value="">请选择员工</option>${employees.map((e,i)=>`<option value="${i}">${esc(e.displayName)} · ${e.enabled?'启用':'停用'}${e.principalId?'':' · 未关联账号'}</option>`).join('')}</select></label>${employees.map((e,i)=>`<form data-permission-index="${i}" hidden><fieldset ${writable&&e.principalId?'':'disabled'}><h3>常规权限</h3>${PERMISSION_DEFINITIONS.map(p=>check('permissionIds',p.label,e.permissionIds.includes(p.id),e.principalId===session.principalId&&['backend.view','identity.manage'].includes(p.id),p.id)).join('')}<h3>高级审批资格</h3>${Object.entries(policyLabels).map(([id,label])=>check('policyAttributeIds',label,e.policyAttributeIds.includes(id),false,id)).join('')}<button type="submit" class="primary">保存权限</button></fieldset></form>`).join('')}</details>`;
+}
+function reviewPanel(items,writable) {
+ const people=[...new Map(items.map(i=>[i.submittedByPrincipalId,applicantName(i)]))];
+ return `<details class="admin-section panel"><summary>其他人的待审批事项 · ${items.length} 项</summary><label>选择人员<select data-review-person><option value="">全部人员</option>${people.map(([id,name],i)=>`<option value="${i}">${esc(name)}</option>`).join('')}</select></label>${items.map((item,index)=>`<div data-review-person-index="${people.findIndex(([id])=>id===item.submittedByPrincipalId)}">${reviewCard(item,index,writable)}</div>`).join('')||'<p>暂无待审批事项</p>'}</details>`;
+}
+function orderLabel(order) {
+ const time=order.time??order.createdAt;
+ const date=Number.isFinite(Date.parse(time))?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(time)):null;
+ const part=t=>date?.find(p=>p.type===t)?.value;
+ return `${date?part('month')+'/'+part('day')+' '+part('hour')+':'+part('minute'):order.businessDate??'时间待核对'} · ${order.kind==='retail'?'零售':order.room??'房号待核对'} · ${order.status} · ¥${numberText(order.amount)}`;
+}
+
+function dashboard(model, { flowStatus, lastError, permissionBusy=false, permissionSaved=false } = {}) {
   const { snapshot, session } = model;
   const view = snapshot.view;
   if (!view || !view.dashboard || !Array.isArray(view.rooms) ||
@@ -85,32 +126,30 @@ function dashboard(model, { flowStatus, lastError } = {}) {
     return '<main><section class="panel"><h1>无法安全显示后台数据</h1><p>请点击刷新。</p></section></main>';
   }
   const stale = model.phase !== 'ready' || model.stale;
-  const writable = !stale && (flowStatus?.phase ?? 'idle') === 'idle';
+  const writable = !stale && !permissionBusy && (flowStatus?.phase ?? 'idle') === 'idle';
   const counts = view.dashboard;
   const notice = stale ?
     '<p class="notice" role="alert">连接中断 · 以下是上次确认的只读状态。恢复连接并重新读取后才能继续操作。</p>' : '';
-  const reviews = simpleRows('待审批事项', view.reviewQueue,
-    (item, index) => reviewCard(item, index, writable));
+  const reviews = reviewPanel(view.reviewQueue,writable);
   const rooms = simpleRows('房间状态', view.rooms, room =>
     `<article class="panel"><div class="split"><b>${escapeAdminText(room.id)} · ${escapeAdminText(room.type)}</b><span class="badge">${escapeAdminText(deviceProgressLabel(room))}</span></div></article>`);
   const orders = simpleRows('订单基本状态', view.orders, order =>
-    `<article class="panel"><div class="split"><b>${escapeAdminText(order.id)} · ${escapeAdminText(order.room ?? '零售')}</b><span class="badge">${escapeAdminText(order.status)}</span></div></article>`);
+    `<article class="panel"><b>${esc(orderLabel(order))}</b></article>`);
   const expenses = simpleRows('费用记录', view.expenses, item =>
     `<article class="panel"><b>${escapeAdminText(item.description)}</b>${line('金额', '¥' + numberText(item.amount))}${line('状态', item.status)}</article>`);
   const procurements = simpleRows('采购记录', view.procurements, item =>
     `<article class="panel"><b>${escapeAdminText(item.item)}</b>${line('数量', item.quantity)}${line('状态', item.status)}</article>`);
   const incidents = simpleRows('异常与事件', view.incidents, item =>
     `<article class="panel"><b>${escapeAdminText(item.room)} · ${escapeAdminText(item.type)}</b>${line('状态', item.status)}</article>`);
-  const catalog = view.catalog ?
-    simpleRows('目录维护', view.catalog.products, item =>
-      `<article class="panel"><b>${escapeAdminText(item.name)}</b>${line('商品标识', item.id)}${line('状态', item.active === false ? '已停用' : '启用')}</article>`) : '';
+  const catalog = view.catalog && session.permissionIds.includes('catalog.manage') ? catalogPanel(view.catalog,writable) : '';
+  const permissions = view.permissionManagement && ['backend.view','identity.manage'].every(id=>session.permissionIds.includes(id)) ? permissionPanel(view.permissionManagement,session,writable) : '';
   return `<main id="main"><div class="connection"><span class="online-dot"></span>${stale ?
-    '后台状态待重新确认' : '已连接正式后台'}<span>服务器版本 ${escapeAdminText(snapshot.revision)}</span></div>${notice}${commandNotice(flowStatus, lastError)}<section class="panel"><p class="eyebrow">正式系统后台</p><div class="page-title-row"><h1>经营概览</h1><button class="secondary" type="button" data-action="adminRefresh">刷新</button></div><p class="muted">当前账号 ${escapeAdminText(session.principalId)}</p><div class="split"><p>房间 ${escapeAdminText(counts.roomCount)} · 营业中 ${escapeAdminText(counts.occupiedRooms)} · 异常 ${escapeAdminText(counts.issueRooms)}</p><p>待审批 ${escapeAdminText(counts.pendingReviews)}</p></div>${counts.orderCount === undefined ? '' : line('可见订单', counts.orderCount)}</section>${reviews}${rooms}${orders}${expenses}${procurements}${incidents}${catalog}${operationalSummary(view.operations)}</main>`;
+    '后台状态待重新确认' : '已连接正式后台'}<span>服务器版本 ${escapeAdminText(snapshot.revision)}</span></div>${notice}${commandNotice(flowStatus, lastError)}<div class="page-title-row"><h1>管理后台</h1><button class="secondary" type="button" data-action="adminRefresh">刷新</button></div>${permissionSaved?'<p role="status">权限已保存</p>':''}<details class="admin-section panel"><summary>经营概览</summary><p class="muted">当前账号 ${escapeAdminText(view.accountName??'员工姓名待核对')}</p><div class="split"><p>房间 ${escapeAdminText(counts.roomCount)} · 营业中 ${escapeAdminText(counts.occupiedRooms)} · 异常 ${escapeAdminText(counts.issueRooms)}</p><p>待审批 ${escapeAdminText(counts.pendingReviews)}</p></div>${counts.orderCount === undefined ? '' : line('可见订单', counts.orderCount)}</details>${reviews}${rooms}${orders}${expenses}${procurements}${incidents}${catalog}${permissions}${operationalSummary(view.operations)}</main>`;
 }
 
 function operationalSummary(value){
  if(!value)return '';
- return '<section class="admin-section" aria-label="运维状态"><h2>运维状态</h2>'+line('服务',value.runtime)+line('数据库',value.database)+line('恢复模式',value.recoveryMode)+line('设备 worker',value.worker)+line('真实告警渠道',value.alerting)+line('最后成功备份',value.backup?.lastSuccessAt??'尚无已验证记录')+line('备份结果',value.backup?.lastResult)+line('证书剩余天数',value.tls?.daysRemaining)+line('未解决严重故障',value.criticalIncidents)+simpleRows('运维故障记录',value.incidents,item=>'<article class="panel" data-operational-incident="'+escapeAdminText(item.incidentId)+'"><b>'+escapeAdminText(item.code)+' · '+escapeAdminText(item.state)+'</b>'+line('级别',item.severity)+line('提示',item.message)+line('下一步',item.action)+line('手册编号',item.runbook)+'</article>')+'</section>';
+ return '<details class="admin-section panel" aria-label="运维状态"><summary>运维状态</summary>'+line('服务',value.runtime)+line('数据库',value.database)+line('恢复模式',value.recoveryMode)+line('设备 worker',value.worker)+line('真实告警渠道',value.alerting)+line('最后成功备份',value.backup?.lastSuccessAt??'尚无已验证记录')+line('备份结果',value.backup?.lastResult)+line('证书剩余天数',value.tls?.daysRemaining)+line('未解决严重故障',value.criticalIncidents)+simpleRows('运维故障记录',value.incidents,item=>'<article class="panel" data-operational-incident="'+escapeAdminText(item.incidentId)+'"><b>'+escapeAdminText(item.code)+' · '+escapeAdminText(item.state)+'</b>'+line('级别',item.severity)+line('提示',item.message)+line('下一步',item.action)+line('手册编号',item.runbook)+'</article>')+'</details>';
 }
 
 function photoPreview(value, label) {
@@ -131,7 +170,7 @@ function decisionEvidence(item) {
       line('盘点原因', item.reason) :
     item.type === 'gift' ?
       line('房间与商品', `${item.room} · ${item.productNameSnapshot ?? item.product}`) +
-      line('赠送数量', item.portions ? item.portions + ' 份' : item.bottles + ' 支') + line('申请人', item.requestedBy) :
+      line('赠送数量', item.portions ? item.portions + ' 份' : item.bottles + ' 支') :
     item.type === 'rounding' ?
       line('房间与差额', `${item.kind==='retail'?'零售':item.room} · ¥${numberText(item.amount)}`) +
       line('特殊情况', item.note) :
@@ -150,7 +189,7 @@ function decisionEvidence(item) {
       line('报销金额', `¥${numberText(item.amount)}`) +
       line('报销日期', item.date) + line('付款方式', item.method) +
       photoPreview(item.proof, '费用凭证')+(item.proofAdditional??[]).map(p=>photoPreview(p.url,p.name)).join('');
-  return details + (item.type==='credit'?line('申请人',item.applicantName??'员工姓名待核对'):item.kind==='retail'?'':line('提交人标识', item.submittedByPrincipalId));
+  return details + line('申请人',applicantName(item));
 }
 
 export function renderAdminDecisionDialog(item, direction) {
@@ -161,7 +200,7 @@ export function renderAdminDecisionDialog(item, direction) {
   const verb = direction === 'approve' ? '批准' : '驳回';
   const note = ['credit', 'expense'].includes(item.type) ? '' :
     `<label>${direction === 'reject' ? '驳回原因' : '审核备注（选填）'}<textarea name="decisionNote" maxlength="300" rows="3" ${adminDecisionNeedsNote(item, direction) ? 'required' : ''}></textarea></label>`;
-  return `<form id="admin-decision"><h2 id="admin-modal-title">${verb}${escapeAdminText(labels[item.type])}</h2><p>请核对服务器上的待审事项与当前账号。提交后以服务器确认的结果为准。</p>${line('事项标识', item.id ?? item.orderId)}${decisionEvidence(item)}${note}<div class="inline-actions"><button class="secondary" type="button" data-action="adminCancelDecision">取消</button><button class="${direction === 'reject' ? 'danger' : 'primary'}" type="submit">确认${verb}</button></div></form>`;
+  return `<form id="admin-decision"><h2 id="admin-modal-title">${verb}${escapeAdminText(labels[item.type])}</h2><p>请核对服务器上的待审事项与当前账号。提交后以服务器确认的结果为准。</p>${decisionEvidence(item)}${note}<div class="inline-actions"><button class="secondary" type="button" data-action="adminCancelDecision">取消</button><button class="${direction === 'reject' ? 'danger' : 'primary'}" type="submit">确认${verb}</button></div></form>`;
 }
 export function renderAdminPage(model, options = {}) {
   const session = model.session;

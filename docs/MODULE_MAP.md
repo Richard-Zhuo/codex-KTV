@@ -1,3 +1,7 @@
+## 正式管理后台
+
+`ui/admin-app.js`、`ui/admin-view.js` 保持独立员工/后台入口；`http/admin-query.js` 按授权投影姓名、订单、目录与权限。目录提交沿用可信命令流程；`POST /api/v1/admin/permissions` 经 `http/api.js`、`auth/service.js` 在 `auth/mysql-store.js` 事务中更新授权并审计，`employees/mysql-store.js` 负责后台名册读取。
+
 ## 运营界面候选
 
 转房／合并：`rooms.js` 的 `moveRoomOrder`、`mergeDestination`、`mergedFactOrigin`，由 `rules.js`、`ledger/command-policy.js`、`ledger/trusted-execution.js` 和 `http/registry.js` 接入原可信提交；`financial-adjustments.js`、`inventory.js`、`handover.js` 保留资金与库存身份，`reporting.js`、`http/report-details.js`、`ui/report-export.js` 负责归档筛选和报表。前端入口 `ui/dialogs/orders.js`，定向测试 `ledger/trusted-open.test.js`、`ledger/command-policy.test.js`、`http/auth.test.js`、`recovery/invariants.test.js`。

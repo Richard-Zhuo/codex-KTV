@@ -298,3 +298,18 @@ test('本人改密严格限制原密码、新密码字段与会话、CSRF',async
  assert.equal((await request(f,path,{method:'POST',cookie,csrf,body})).status,400);
  const result=await request(f,path,{method:'POST',cookie,csrf,body});assert.equal(result.status,200);assert.deepEqual(result.body,{ok:true});assert.match(result.cookie,/Max-Age=0/);
 });
+
+
+test('后台权限写入：登录、双权限、同源CSRF、字段白名单均为必需',async t=>{
+ const f=await start();t.after(f.close);const good=await login(f);const cookie=good.cookie.split(';')[0],csrf=good.body.csrfToken;
+ const path='/api/v1/admin/permissions',body={targetPrincipalId:'00000000-0000-4000-8000-000000000001',permissionIds:['room.open'],policyAttributeIds:['credit.approval.manager']};let calls=0;
+ f.authService.saveEmployeePermissions=async(value,credential)=>{calls++;assert.deepEqual(value,body);assert.equal(credential.tokenDigest.length,32);return {ok:true};};
+ const send=options=>request(f,path,{method:'POST',body,...options});
+ assert.equal((await send({})).status,401);
+ for(const permissions of [['backend.view'],['identity.manage']]){f.authService.account.permissions=permissions;assert.equal((await send({cookie,csrf})).status,403);}
+ f.authService.account.permissions=['backend.view','identity.manage'];
+ assert.equal((await send({cookie})).status,403);
+ assert.equal((await send({cookie,csrf,origin:'https://evil.example'})).status,403);
+ for(const invalid of [{...body,actor:'fake'},{...body,permissionIds:['*']},{...body,policyAttributeIds:['fake']},{...body,targetPrincipalId:'fake'}])assert.equal((await send({cookie,csrf,body:invalid})).status,400);
+ assert.equal(calls,0);assert.deepEqual((await send({cookie,csrf})).body,{ok:true});assert.equal(calls,1);
+});

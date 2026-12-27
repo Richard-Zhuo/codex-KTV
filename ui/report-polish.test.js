@@ -45,7 +45,7 @@ test('结账明细北京时间、库存四区及账号菜单',async()=>{
  const html=checkoutChargeMarkup(order);assert.match(html,/20:00 · 开房费用/);assert.match(html,/21:01 · 增购 · 百威/);assert.doesNotMatch(html,/上一笔/);
  const before={...ctx};try{ctx.state=initialState();ctx.formal={session:{permissionIds:['inventory.adjust']},workspace:{sections:{stock:true}}};ctx.formalEnabled=true;
  const page=inventoryPage();assert.match(page,/<h3>告急库存<\/h3>[\s\S]*<h3>待审核盘点<\/h3>[\s\S]*<summary>商品库存<\/summary>[\s\S]*<summary>其他库存<\/summary>/);assert.match(page,/data-stock-filter="goods"/);assert.match(page,/data-stock-filter="others"/);assert.doesNotMatch(page.split('data-stock-list="goods"')[1].split('</section>')[0],/纸巾|吸管/);assert.doesNotMatch(page,/新增库存商品先显示未建账|最近库存流水/);
- assert.match(page,/<details class="inventory-fold" open><summary>商品库存/);assert.match(page,/<details class="inventory-fold" open><summary>其他库存/);
+ assert.match(page,/<details class="inventory-fold"><summary>商品库存/);assert.match(page,/<details class="inventory-fold"><summary>其他库存/);
  ctx.state.inventoryMovements=[{productName:'百威',delta:-12,unit:'支',source:'增购',operatorName:'员工甲',time:'2026-12-26T13:18:00Z',counted:true}];
  assert.match(inventoryPage(),/<details class="inventory-fold"><summary>最近库存流水<\/summary>[\s\S]*百威 -12 支[\s\S]*员工甲[\s\S]*21:18/);
  ctx.state.inventoryMovements=[];assert.match(inventoryPage(),/暂无流水/);

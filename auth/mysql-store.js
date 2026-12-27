@@ -64,6 +64,10 @@ export function createMySqlAuthStore({ pool, database, bindRecoveryGuard }) {
       const [[row]]=await connection.execute('SELECT principal_id,enabled FROM '+quote+database+quote+'.'+quote+'employees'+quote+' WHERE employee_id=? FOR UPDATE',[employeeId]);
       return row?.enabled===1 && row.principal_id===principalId;
     },
+    async lockEmployeeForPermissionManagement(principalId) {
+      const [[row]] = await connection.execute('SELECT principal_id FROM '+quote+database+quote+'.'+quote+'employees'+quote+' WHERE principal_id=? FOR UPDATE',[principalId]);
+      return row?.principal_id === principalId;
+    },
     async lockAccount(principalId) {
       const [[row]] = await connection.execute(
         'SELECT principal_id, enabled, credential_version, policy_attributes_configured FROM ' + accounts +

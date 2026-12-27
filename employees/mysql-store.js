@@ -135,6 +135,21 @@ export function createMySqlEmployeeStore({ pool, database, bindRecoveryGuard }) 
     return rows.map(row => Object.freeze({ employeeId: row.employee_id,
       displayName: row.display_name, principalId: row.principal_id, enabled: true }));
   }
-  return Object.freeze({ runTransaction, readEmployee, bindEmployeeResolver,
+  // Admin-only caller controls whether authorization data is included; no credentials.
+  async function listAdminEmployeesInTransaction(connection, includePermissions=false) {
+    const [status] = await connection.execute('DO 0');
+    if (!(status.serverStatus & 1)) throw Error('Employee roster read requires an active transaction');
+    await assertDatabase(connection);
+    const [rows] = await connection.execute('SELECT e.principal_id,e.display_name,e.enabled,a.enabled AS account_enabled FROM '+employees+' e LEFT JOIN '+accounts+' a ON a.principal_id=e.principal_id ORDER BY e.display_name,e.employee_id');
+    let grants=[], attributes=[];
+    if (includePermissions) {
+      [grants] = await connection.execute('SELECT principal_id,permission_id FROM '+table('auth_grants')+' ORDER BY principal_id,permission_id');
+      [attributes] = await connection.execute('SELECT principal_id,attribute_id FROM '+table('auth_policy_attributes')+' ORDER BY principal_id,attribute_id');
+    }
+    return rows.map(row => ({principalId:row.principal_id,displayName:row.display_name,enabled:row.enabled===1 && (row.principal_id===null || row.account_enabled===1),
+      ...(includePermissions ? {permissionIds:grants.filter(g=>g.principal_id===row.principal_id).map(g=>g.permission_id),
+        policyAttributeIds:attributes.filter(a=>a.principal_id===row.principal_id).map(a=>a.attribute_id)} : {})}));
+  }
+  return Object.freeze({ runTransaction, readEmployee, bindEmployeeResolver, listAdminEmployeesInTransaction,
     listActiveInTransaction });
 }

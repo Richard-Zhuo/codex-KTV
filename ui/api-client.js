@@ -136,6 +136,9 @@ export function createEmployeeApiClient({
       if(result.ok!==true)throw new HttpApiError('internal_error',200);
       session=null;csrfToken=null;return result;
     },
+    async saveEmployeePermissions(payload) {
+      return request('POST','/api/v1/admin/permissions',payload,{csrf:true});
+    },
     async getAdminSnapshot(options) {
       const data = await request('GET', '/api/v1/admin/snapshot',
         undefined, options);

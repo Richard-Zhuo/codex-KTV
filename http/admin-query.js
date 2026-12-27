@@ -1,6 +1,8 @@
 import { AuthorizationDenied, PERMISSION_IDS, assertTrustedExecutionContext } from '../shared/identity.js';
 import { POLICY_ATTRIBUTE_IDS, authorizeReviewCommand, createTrustedPrincipal, createTrustedReviewFacts } from '../ledger/command-policy.js';
 
+import { total } from '../sales.js';
+
 const displayName = value => typeof value==='string' && value.trim() && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value : '员工姓名待核对';
 const rows = value => Array.isArray(value) ? value : [];
 const pick = (value, fields) => Object.fromEntries(fields
@@ -34,6 +36,7 @@ export function projectAdminSnapshot(head, context, {employees=[]}={}) {
   const principalId = context.principalId;
   const view = {
     serverNow: context.dbNow,
+    accountName: displayName(employees.find(e=>e.principalId===principalId)?.displayName),
     rooms: state.rooms.map(room => pick(room, ['id', 'type', 'status', 'issueType', 'businessState', 'deviceControl', 'deviceWorkflowId'])),
     reviewQueue: []
   };
@@ -44,17 +47,26 @@ export function projectAdminSnapshot(head, context, {employees=[]}={}) {
   };
 
   if (grants.has('report.view')) {
-    view.orders = state.orders.map(order => pick(order,
-      ['id', 'kind', 'room', 'status', 'businessDate', 'businessState', 'deviceControl', 'deviceWorkflowId']));
+    view.orders = state.orders.map(order => ({...pick(order,
+      ['kind', 'room', 'status', 'businessDate', 'time', 'createdAt', 'businessState', 'deviceControl', 'deviceWorkflowId']), amount:total(order)}));
     view.dashboard.orderCount = view.orders.length;
   }
   if (grants.has('catalog.manage')) {
     view.catalog = {
-      products: rows(state.catalog?.products).map(item => pick(item,
-        ['id', 'name', 'category', 'active', 'sellable', 'baseUnit'])),
+      products: rows(state.catalog?.products).map(item => ({...pick(item,
+        ['id', 'name', 'category', 'active', 'sellable', 'baseUnit', 'inventoryManaged', 'sortOrder']),
+        saleOptions:rows(item.saleOptions).map(option=>pick(option,['id','name','baseQuantity','priceCents']))})),
       packages: rows(state.catalog?.packages).map(item => pick(item,
-        ['id', 'name', 'roomType', 'period', 'priceCents', 'active']))
+        ['id', 'name', 'roomType', 'period', 'priceCents', 'active', 'basePriceCents', 'includedValueCents', 'sortOrder']))
     };
+  }
+
+  if (grants.has('identity.manage') && employees.every(e=>Array.isArray(e.permissionIds)&&Array.isArray(e.policyAttributeIds))) {
+    view.permissionManagement = employees.map(e=>({
+      principalId:e.principalId, displayName:displayName(e.displayName), enabled:e.enabled===true,
+      permissionIds:rows(e.permissionIds).filter(id=>PERMISSION_IDS.includes(id)),
+      policyAttributeIds:rows(e.policyAttributeIds).filter(id=>POLICY_ATTRIBUTE_IDS.includes(id))
+    }));
   }
 
   if (grants.has('expense.viewAll') || grants.has('expense.view')) {
@@ -84,6 +96,7 @@ export function projectAdminSnapshot(head, context, {employees=[]}={}) {
     for (const item of source) {
       const summary = { type, ...project(item) };
       const submitter = summary.submittedByPrincipalId;
+      summary.applicantName = displayName(employees.find(e=>e.principalId===submitter)?.displayName ?? summary.applicantName ?? (type==='gift'?summary.requestedBy:null));
       const validSubmitter = typeof submitter === 'string' && !!submitter &&
         submitter.trim() === submitter;
       const reviewFacts = validSubmitter ? createTrustedReviewFacts({

@@ -3,11 +3,19 @@ import { assertPasswordInput, derivePassword, verifyAbsentPassword, verifyPasswo
 import { digestSessionToken, issueSessionToken } from './session-token.js';
 import { PERMISSION_IDS, AuthorizationDenied } from '../shared/identity.js';
 import { revalidateSessionInTransaction } from './session-revalidation.js';
-import { EXCESS_ROUNDING_SELF } from '../ledger/command-policy.js';
+import { EXCESS_ROUNDING_SELF, POLICY_ATTRIBUTE_IDS } from '../ledger/command-policy.js';
 
 const invalidCredentials = Object.freeze({ ok: false, code: 'invalid-credentials' });
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const formalPermissions = new Set(PERMISSION_IDS);
+export function validPermissionUpdate(input) {
+  const validIds = (ids, allowed) => Array.isArray(ids) && ids.length <= allowed.length &&
+    new Set(ids).size === ids.length && ids.every(id => allowed.includes(id));
+  return !!input && Object.getPrototypeOf(input) === Object.prototype &&
+    Object.keys(input).length === 3 && ['targetPrincipalId','permissionIds','policyAttributeIds'].every(k => Object.hasOwn(input,k)) &&
+    typeof input.targetPrincipalId === 'string' && uuidPattern.test(input.targetPrincipalId) &&
+    validIds(input.permissionIds,PERMISSION_IDS) && validIds(input.policyAttributeIds,POLICY_ATTRIBUTE_IDS);
+}
 
 function assertLoginIdentifier(value) {
   if (typeof value !== 'string' || !value || value !== value.trim() ||
@@ -240,6 +248,60 @@ export function createAuthService({
     });
   }
 
-  return Object.freeze({ createAccount, login, changeOwnPassword, changeSessionPassword, resetEmployeePassword, authenticateSession, logout, revokeSession,
+  async function saveEmployeePermissions(input, {tokenDigest}) {
+    if (!validPermissionUpdate(input)) throw TypeError('权限参数无效');
+    const {targetPrincipalId, permissionIds, policyAttributeIds} = input;
+    const desired = [...permissionIds].sort(), desiredAttributes = [...policyAttributeIds].sort();
+    return store.runTransaction(async tx => {
+      const located = await tx.locateSessionByDigest(tokenDigest);
+      if (!located) throw new AuthorizationDenied('invalid-session');
+      // Lock both accounts in stable order before locking the actor session/grants.
+      let target;
+      for (const id of [...new Set([located.principalId, targetPrincipalId])].sort()) {
+        const account = await tx.lockAccount(id);
+        if (!account) throw new AuthorizationDenied('invalid-permission-target');
+        if (id === targetPrincipalId) target = account;
+      }
+      const actor = await revalidateSessionInTransaction({port:tx,tokenDigest});
+      if (!actor || actor.principalId !== located.principalId ||
+          !['backend.view','identity.manage'].every(id => actor.permissionIds.includes(id))) {
+        throw new AuthorizationDenied('identity-management-required');
+      }
+      if (targetPrincipalId === actor.principalId &&
+          !['backend.view','identity.manage'].every(id => desired.includes(id))) {
+        throw new AuthorizationDenied('self-lockout');
+      }
+      if (!await tx.lockEmployeeForPermissionManagement(targetPrincipalId)) {
+        throw new AuthorizationDenied('invalid-permission-target');
+      }
+      const current = await tx.listGrants(targetPrincipalId);
+      const currentAttributes = await tx.listPolicyAttributes(targetPrincipalId);
+      if (current.some(id=>!formalPermissions.has(id)) || currentAttributes.some(id=>!POLICY_ATTRIBUTE_IDS.includes(id))) {
+        throw Error('目标账号含未知权限配置，拒绝覆盖');
+      }
+      for (const [ids, method, eventType] of [
+        [current.filter(id => !desired.includes(id)), 'removeGrant', 'grant-removed'],
+        [desired.filter(id => !current.includes(id)), 'addGrant', 'grant-added']
+      ]) for (const id of ids) {
+        if (!await tx[method](targetPrincipalId,id)) throw Error('权限同步失败');
+        await tx.appendEvent({principalId:targetPrincipalId,sessionId:actor.sessionId,eventType,reasonCode:id});
+      }
+      if (!target.policyAttributesConfigured) {
+        if (currentAttributes.length) throw Error('策略属性配置不一致');
+        await tx.configurePolicyAttributes(targetPrincipalId);
+        await tx.appendPolicyAttributeEvent({actorPrincipalId:actor.principalId,principalId:targetPrincipalId,eventType:'policy-attributes-configured',attributeId:null});
+      }
+      for (const [ids, method, eventType] of [
+        [currentAttributes.filter(id => !desiredAttributes.includes(id)), 'removePolicyAttribute', 'policy-attribute-revoked'],
+        [desiredAttributes.filter(id => !currentAttributes.includes(id)), 'addPolicyAttribute', 'policy-attribute-granted']
+      ]) for (const id of ids) {
+        if (!await tx[method](targetPrincipalId,id)) throw Error('审批资格同步失败');
+        await tx.appendPolicyAttributeEvent({actorPrincipalId:actor.principalId,principalId:targetPrincipalId,eventType,attributeId:id});
+      }
+      return {ok:true};
+    });
+  }
+
+  return Object.freeze({ saveEmployeePermissions, createAccount, login, changeOwnPassword, changeSessionPassword, resetEmployeePassword, authenticateSession, logout, revokeSession,
     disableAccount, rotateCredential, grantPermission, revokePermission });
 }
