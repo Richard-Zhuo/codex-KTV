@@ -7,7 +7,7 @@ globalThis.window ??= { addEventListener() {} };
 const { ctx } = await import('./context.js');
 const { roomsPage, retailReceiptsForBusinessDay } = await import('./pages/rooms.js');
 const { retailPage } = await import('./pages/retail.js');
-const { retailDialog } = await import('./dialogs/retail.js');
+const { retailDialog, retailCreditPayload } = await import('./dialogs/retail.js');
 if (originalWindow === undefined) delete globalThis.window;
 
 const employeeId = '10000000-0000-4000-8000-000000000001';
@@ -41,16 +41,20 @@ function dialogFixture() {
     '[name="saleSpec"]': spec, '[name="saleCount"]': count,
     '.sale-line-total': line
   })[selector] };
-  const rows=[row];
-  const form = { dataset: { form: 'retailSale' }, elements: { paymentAmount: payment },
+  const rows=[row], balance={}, submit={}, mode={value:'full'};
+  const creditBox={hidden:true,disabled:true,querySelector:()=>balance};
+  const canvas={dataset:{},getContext:()=>({}),addEventListener(){},toDataURL:()=> 'data:image/png;base64,'+'A'.repeat(120)};
+
+  const form = { dataset: { form: 'retailSale' }, elements: { paymentAmount: payment,retailMode:mode },
+    querySelector:selector=>selector==='#retail-credit-fields'?creditBox:selector==='[type=submit]'?submit:null,
     querySelectorAll: selector => selector === '.sale-item' ? rows :
       selector === '[name="paymentAmount"]' ? payments : [],
     addEventListener(type, listener) { (listeners[type] ??= []).push(listener); } };
   const modal = { open: false, innerHTML: '', showModal() { this.open = true; },
     close() { this.open = false; }, querySelector: selector => selector === 'form' ? form : null };
   ctx.modal = modal;
-  globalThis.document = { querySelector: selector => ({ '#sale-total': total, '#pay-sum': summary })[selector] ?? null };
-  return { modal, count, payment, payments, rows, form, total, summary, line,
+  globalThis.document = { querySelector: selector => ({ '#sale-total': total, '#pay-sum': summary, '#signature':canvas })[selector] ?? null };
+  return { modal, count, payment, payments, rows, form, total, summary, line,mode,creditBox,balance,submit,canvas,
     input(target) { for (const listener of listeners.input ?? []) listener({target}); } };
 }
 
@@ -186,3 +190,35 @@ test('拆分付款后商品合计变化不覆盖任一笔付款',()=>withContext
  f.payments.pop();f.input();f.count.value='5';f.input(f.count);
  assert.equal(f.payment.value,'4.00');
 }));
+
+test('零售挂账切换仅向授权账号展示，默认零元并支持部分实收及原签字载荷',()=>withContext(()=>{
+ setup(['retail.sale','staff.record','credit.apply']);const f=dialogFixture();retailDialog();
+ assert.match(f.modal.innerHTML,/全额成交[\s\S]*申请挂账/);assert.match(f.modal.innerHTML,/手机号或顾客姓名至少填写一个/);
+ assert.equal(f.payment.value,'4.00');assert.equal(f.creditBox.disabled,true);
+ f.mode.value='credit';f.input(f.mode);assert.equal(f.payment.value,'0.00');assert.equal(f.creditBox.hidden,false);assert.equal(f.balance.textContent,'待挂账 ¥4');assert.equal(f.submit.textContent,'提交挂账审批');
+ f.payment.value='1.00';f.input(f.payment);assert.equal(f.balance.textContent,'待挂账 ¥3');
+ assert.throws(()=>retailCreditPayload({retailMode:'credit'},f.canvas),/签字/);f.canvas.dataset.signed='yes';
+ assert.deepEqual(retailCreditPayload({retailMode:'credit',name:' 王生 ',note:' 夜间结清 '},f.canvas),{name:'王生',phone:'',note:'夜间结清',signature:f.canvas.toDataURL()});
+ assert.equal(retailCreditPayload({retailMode:'full'},f.canvas),undefined);
+ f.mode.value='full';f.input(f.mode);assert.equal(f.creditBox.disabled,true);assert.equal(f.payment.value,'1.00');
+ setup(['retail.sale','staff.record']);const no=dialogFixture();retailDialog();assert.doesNotMatch(no.modal.innerHTML,/申请挂账|retail-credit-fields/);
+}));
+test('零售挂账待审批、被驳回、已挂账与已结清的按钮边界，旧日欠款仍可处理',()=>withContext(()=>{
+ setup(['retail.sale','staff.record','payment.settle','credit.apply','credit.repay']);
+ const order={kind:'retail',room:null,id:'hidden-id',businessDate:'2026-09-01',createdAt:'2026-09-01T12:00:00Z',sales:[],payments:[],unpaidCents:8000};
+ ctx.state.orders=[{...order,status:'待审批挂账'}];assert.match(retailPage(),/待审批挂账[\s\S]*未付 ¥80/);assert.doesNotMatch(retailPage(),/补收尾款|重新申请挂账|登记回款/);
+ ctx.state.orders=[{...order,status:'待收尾款'}];assert.match(retailPage(),/挂账被驳回[\s\S]*补收尾款[\s\S]*重新申请挂账/);
+ ctx.state.orders=[{...order,status:'已挂账'}];assert.match(retailPage(),/登记回款/);assert.doesNotMatch(retailPage(),/补收尾款|重新申请挂账/);
+ ctx.state.orders=[{...order,status:'待收尾款'}];ctx.formal.session.permissionIds=['retail.sale'];assert.doesNotMatch(retailPage(),/补收尾款|重新申请挂账|登记回款/);
+ ctx.state.orders=[{...order,businessDate:'2026-10-06',status:'已结账',unpaidCents:0}];ctx.state.clock='2026-10-06T12:00:00Z';assert.match(retailPage(),/已结账/);assert.doesNotMatch(retailPage(),/查看订单|退款|撤销订单|补收尾款|重新申请挂账|登记回款/);
+}));
+
+test('员工待办零售审批能显示申请人姓名及联系人，不暴露 principal UUID',async()=>{
+ const {creditApprovalCards}=await import('./pages/tasks.js');
+ withContext(()=>{setup(['credit.approve']);const id='21eda7b3-1234-4234-8234-123456789abc';
+ ctx.formal.workspace.employeeNames={[id]:'测试员工'};ctx.formal.reviewSections=['credit.approve'];
+ ctx.state.orders=[{kind:'retail',room:null,id:'D1',status:'待审批挂账',credit:{amount:8000,remaining:8000,name:'测试联系人',person:null,submittedByPrincipalId:id,canDecide:true,approver:'店长'}}];
+ const html=creditApprovalCards();assert.match(html,/零售 · ¥80/);assert.match(html,/测试联系人/);assert.match(html,/测试员工/);assert.match(html,/查看签字并审批/);assert.doesNotMatch(html,/21eda7b3/);
+ ctx.state.orders[0].credit.canDecide=false;assert.doesNotMatch(creditApprovalCards(),/查看签字并审批/);
+ });
+});

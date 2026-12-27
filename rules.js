@@ -277,6 +277,9 @@ function executeExchange(s, data, person, time, execution = { mode: 'demo' }) {
     ...(context ? { actualActorPrincipalId: context.principalId } : {}) });
 }
 // 先修改克隆，全部校验成功才返回；失败不产生部分扣库或半张账单。
+function rejectedRetail(order) {
+  return order?.kind==='retail' && order.status==='待收尾款' && !order.credit && order.creditHistory?.at(-1)?.decisionStatus==='已驳回';
+}
 export function transact(original, action, data = {}, key, execution = { mode: 'demo' }) {
   if (!execution || !['demo', 'trusted'].includes(execution.mode)) throw TypeError('事务执行模式无效');
   const context = execution.mode === 'trusted' ? assertTrustedExecutionContext(execution.context) : null;
@@ -304,12 +307,12 @@ export function transact(original, action, data = {}, key, execution = { mode: '
     else if (action === 'exchange') executeExchange(s, data, undefined, undefined, execution);
     else if (action === 'collect' || action === 'pay' || action === 'settle') {
       const order = s.orders.find(order => order.id === data.order);
-      if (!order || order.status !== '营业中') throw new BusinessRejection('账单已变化，请返回房间重新查看');
+      if (!order || (order.status !== '营业中' && !(action === 'pay' && rejectedRetail(order)))) throw new BusinessRejection('账单已变化，请返回房间重新查看');
       if (action === 'collect') collectPayment(s, order, data, undefined, undefined, execution);
       else {
         const outcome = action === 'pay' ? payOrder(s, order, data, undefined, undefined, execution)
           : settleOrder(s, order, data, undefined, undefined, execution);
-        if (outcome.release) release(s, order);
+        if (outcome.release && order.kind!=='retail') release(s, order);
       }
     }
     else if (action === 'approveRounding' || action === 'rejectRounding') {
@@ -319,9 +322,9 @@ export function transact(original, action, data = {}, key, execution = { mode: '
     }
     else if (action === 'credit') {
       const order = s.orders.find(order => order.id === data.order);
-      if (!order || order.status !== '营业中') throw new BusinessRejection('账单已变化，请返回房间重新查看');
+      if (!order || (order.status !== '营业中' && !rejectedRetail(order))) throw new BusinessRejection('账单已变化，请返回房间重新查看');
       applyCredit(s, order, data, undefined, undefined, execution);
-      release(s, order);
+      if(order.kind!=='retail') release(s, order);
     }
     else if (action === 'repay') {
       const order = s.orders.find(order => order.id === data.order);
@@ -425,16 +428,16 @@ export function transact(original, action, data = {}, key, execution = { mode: '
     active();
     collectPayment(s, order, data, person, time);
   } else if (action === 'settle' || action === 'pay') {
-    active();
+    if (!(action==='pay' && rejectedRetail(order))) active();
     const outcome = action === 'settle' ? settleOrder(s, order, data, person, time) : payOrder(s, order, data, person, time);
-    if (outcome.release) release(s, order);
+    if (outcome.release && order.kind!=='retail') release(s, order);
   } else if (action === 'approveRounding' || action === 'rejectRounding') {
     const outcome = decideRounding(s, order, action, data, person, time, authorizeReviewer);
     if (outcome.release) release(s, order);
   } else if (action === 'credit') {
-    active();
+    if (!rejectedRetail(order)) active();
     applyCredit(s, order, data, person, time);
-    release(s, order);
+    if(order.kind!=='retail') release(s, order);
   } else if (action === 'approve' || action === 'reject') {
     decideCredit(s, order, action, person, time, authorizeReviewer);
   } else if (action === 'repay') {

@@ -168,3 +168,19 @@ test('超额抹零他人申请也要求老板属性',()=>{
  const review=attributes=>projectAdminSnapshot(pending,context(['backend.view','rounding.approve'],attributes,'actor-a')).view.reviewQueue.find(item=>item.type==='rounding');
  assert.equal(review([]).canApprove,false);assert.equal(review(['rounding.self.excess']).canApprove,true);
 });
+
+test('后台零售挂账显示联系人、映射申请人及金额，保留同一审批命令和权限边界',async()=>{
+ const {renderAdminDecisionDialog,renderAdminPage}=await import('../ui/admin-view.js');
+ const {prepareAdminDecision}=await import('../ui/admin-approval.js');
+ const h=head(),uuid='21eda7b3-1234-4234-8234-123456789abc';
+ h.state.orders[0].kind='retail';h.state.orders[0].room=null;h.state.orders[0].credit.submittedByPrincipalId=uuid;
+ const c=context(['backend.view','credit.approve'],['credit.approval.manager']);
+ const snapshot=projectAdminSnapshot(h,c,{employees:[{principalId:uuid,displayName:'测试员工'}]}),item=snapshot.view.reviewQueue.find(x=>x.type==='credit');
+ assert.equal(item.applicantName,'测试员工');assert.equal(item.kind,'retail');assert.equal(item.canApprove,true);
+ const dialog=renderAdminDecisionDialog(item,'approve');assert.match(dialog,/零售/);assert.match(dialog,/测试员工/);assert.match(dialog,/private-customer/);assert.doesNotMatch(dialog,/21eda7b3/);
+ const html=renderAdminPage({phase:'ready',session:{principalId:'actor-a'},snapshot,stale:false});
+ assert.match(html,/零售 · ¥800/);assert.match(html,/测试员工/);assert.match(html,/private-customer/);assert.doesNotMatch(html,/21eda7b3/);
+ assert.deepEqual(prepareAdminDecision(item,'approve',''),{action:'approve',payload:{order:'O-1'}});
+ const own=projectAdminSnapshot(h,context(['backend.view','credit.approve'],['credit.approval.manager'],uuid)).view.reviewQueue.find(x=>x.type==='credit');
+ assert.equal(own.canApprove,false);
+});

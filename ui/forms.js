@@ -2,7 +2,7 @@ import { pricedSaleOptions } from '../catalog-pricing.js';
 // 通用表单件：步进器、付款行、预订字段、销售行、存酒行、目录规格行、房间异常凭证（Phase 7 自 app.js 迁入）。
 // 唯一机械转换：模块级可变状态（state/category/controlSequence/modal）→ ctx.*；函数体逐字保留。
 
-import { btn, employeeOptions, ctx, depositChoices, esc, initialMixChoices, options, product } from './context.js';
+import { btn, employeeOptions, currentUser, ctx, depositChoices, esc, initialMixChoices, options, product } from './context.js';
 import { PAYMENT_METHODS, total } from '../sales.js';
 import { RESERVATION_SOURCES } from '../rooms.js';
 import { cents, money } from '../shared/money.js';
@@ -128,3 +128,15 @@ export {
   depositItemRow,
   catalogSaleOptionRow
 };
+
+// The same contact, explanation and handwritten signature are required in both sale types.
+export function creditApplicantFields() {
+  return `<p class="muted">手机号或顾客姓名至少填写一个。</p><label>客人手机号（选填）<input name="phone" type="tel" inputmode="tel" pattern="1[0-9]{10}" maxlength="11"></label><label>顾客姓名（选填）<input name="name" maxlength="30"></label><label>挂账备注<textarea name="note" maxlength="200" required placeholder="例如：王生宴请，承诺明晚结清"></textarea></label><p>挂账经办：<b>${esc(currentUser().name)}</b>（不可改选）</p><label>经办员工本人手写签字<canvas id="signature" width="600" height="220" aria-label="手写签名区域"></canvas></label>${btn('重新签字','clearSignature','','quiet')}`;
+}
+export function bindCreditSignature() {
+  const canvas=document.querySelector('#signature'), ctx2d=canvas.getContext('2d'); ctx2d.lineWidth=4; ctx2d.lineCap='round'; ctx2d.strokeStyle='#183c32'; let down=false;
+  const pos=e=> { const r=canvas.getBoundingClientRect(); return [(e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height]; };
+  canvas.addEventListener('pointerdown',e=>{ down=true; canvas.setPointerCapture(e.pointerId); ctx2d.beginPath(); ctx2d.moveTo(...pos(e)); });
+  canvas.addEventListener('pointermove',e=>{ if(down){ctx2d.lineTo(...pos(e));ctx2d.stroke();canvas.dataset.signed='yes';} });
+  canvas.addEventListener('pointerup',()=>down=false); canvas.addEventListener('pointercancel',()=>down=false);
+}

@@ -508,3 +508,8 @@ Deployment boundary and packaging: [Stage5C](STAGE5C_DEPLOYMENT_RUNTIME.md). Exa
 
 - 撤单恢复库存：financial-adjustments.js 的撤单事务调用 inventory.js 的 cancellationStockOptions / cancellationStockPlan；rooms.js、rules.js 补齐新开房、赠饮、换购库存流水的订单关联；http/staff-query.js 仅向 order.cancel 权限投影可恢复商品，ui/financial.js 负责确认。测试见 cashout-cancel.test.js、http/financial-staff.test.js、ui/financial.test.js、ui/report-polish.test.js。
 - 阶梯抹零由 sales.js 的 roundingApprovalLimit／validateSettlementPayments／effectiveRoundingCents 及可信原审批规则负责；新免批依据仅追加到订单 JSON；ui/dialogs/admin.js 复用库存页面，ui/pages/retail.js 负责营业日零售弹窗；ui/dialogs/orders.js 的 collectSelection 仅为本地算额。
+
+## 独立零售挂账（2026-12-27）
+- 商品及挂账原子提交：sales.js 的 submitRetailSale / applyCredit，rules.js 的 rejectedRetail 及 pay / credit 命令分支，ledger/command-policy.js 的 authorizeCommand。
+- 员工、管理端：ui/dialogs/retail.js、ui/forms.js、ui/dialogs/orders.js、ui/pages/retail.js、ui/pages/tasks.js、http/staff-query.js、http/admin-query.js。
+- 定向闭环：ledger/trusted-sales.test.js、http/staff-query.test.js、http/admin-query.test.js、ui/retail-entry.test.js；其中可信销售测试直接验证现有正式报表及三表导出。不新增 HTTP action 或数据库迁移。

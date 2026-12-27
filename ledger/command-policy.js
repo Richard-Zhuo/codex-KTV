@@ -129,6 +129,7 @@ export function authorizeCommand({ principal, action, payload = {} }) {
     if (!allOf.includes('room.open')) allOf.push('room.open');
     allOf.push('room.open.offhours');
   }
+  if (action === 'retailSale' && payload.credit !== undefined) allOf.push('credit.apply');
   const oneOf = stockActions.has(action) ? ['inventory.opening', 'inventory.adjust'] : [];
   const allowed = allOf.every(grant => principal.permissionIds.includes(grant)) &&
     (!oneOf.length || oneOf.some(grant => principal.permissionIds.includes(grant)));

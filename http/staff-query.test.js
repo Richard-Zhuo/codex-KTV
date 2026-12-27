@@ -187,3 +187,13 @@ test('库存流水仅三项库存权限可看，最近50条按新到旧且不暴
  }
  source.ledger=[];assert.deepEqual(projectEmployeeWorkspace(source,context(['inventory.adjust']),{employees}).inventoryMovements,[]);
 });
+
+test('零售挂账待办的金额、联系人、姓名映射及审批级别来自授权快照',()=>{
+ const source=state();source.orders=[{id:'D1',kind:'retail',room:null,status:'待审批挂账',sales:[{amount:120000}],payments:[{amount:20000}],credit:{amount:100000,remaining:100000,person:null,submittedByPrincipalId:'principal-b',approver:'店长',name:'测试顾客',note:'测试说明',signature:'test-signature'}}];
+ const manager=projectEmployeeWorkspace(source,context(['credit.approve'],'principal-a',['credit.approval.manager']),{employees});
+ assert.equal(manager.orders[0].unpaidCents,100000);assert.equal(manager.orders[0].credit.name,'测试顾客');assert.equal(manager.orders[0].credit.canDecide,true);assert.equal(manager.employeeNames['principal-b'],'Employee B');
+ const same=projectEmployeeWorkspace(source,context(['credit.approve'],'principal-b',['credit.approval.manager']),{employees});assert.equal(same.orders[0].credit.canDecide,false);
+ source.orders[0].sales[0].amount++;source.orders[0].credit.amount++;source.orders[0].credit.approver='老板';
+ assert.equal(projectEmployeeWorkspace(source,context(['credit.approve'],'principal-a',['credit.approval.manager']),{employees}).orders[0].credit.canDecide,false);
+ const no=projectEmployeeWorkspace(source,context(['order.sale']),{employees});assert.equal(no.orders[0].credit.name,undefined);assert.equal(no.orders[0].credit.signature,undefined);
+});

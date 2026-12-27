@@ -33,13 +33,13 @@ function reviewCard(item, index, writable) {
       `${item.room} · ${item.incidentType ?? ''}` :
     item.type === 'expense' ?
       `${item.description ?? ''} · ¥${numberText(item.amount)}` :
-      `${item.room ?? ''} · ¥${numberText(item.amount)}`;
+      `${item.kind==='retail'?'零售':item.room ?? ''} · ¥${numberText(item.amount)}`;
   const note = item.reason ?? item.note ?? item.evidenceText ?? item.result ?? '';
   const actions = writable && item.canDecide === true ?
     `<div class="inline-actions"><button class="primary" type="button" data-action="adminDecide" data-index="${index}" data-decision="approve"${item.canApprove === true ? '' : ' disabled'}>批准</button><button class="danger" type="button" data-action="adminDecide" data-index="${index}" data-decision="reject"${item.canReject === true ? '' : ' disabled'}>驳回</button></div>` :
     writable && item.canDecide === false ?
       '<p class="muted">当前账号不能审核此申请；本人申请还需独立的自审资格。</p>' : '';
-  return `<article class="panel admin-review" data-review-type="${escapeAdminText(item.type)}" data-review-id="${escapeAdminText(item.id ?? item.orderId)}"><div class="split"><h3>${escapeAdminText(title)}</h3><span class="badge">待处理</span></div><p>${escapeAdminText(detail)}</p>${line('说明', note)}${item.evidencePhoto || item.proof ? '<p class="muted">含图片证据</p>' : ''}${item.type === 'gift' ? line('申请人', item.requestedBy) : ''}${line('提交人标识', item.submittedByPrincipalId)}${actions}</article>`;
+  return `<article class="panel admin-review" data-review-type="${escapeAdminText(item.type)}" data-review-id="${escapeAdminText(item.id ?? item.orderId)}"><div class="split"><h3>${escapeAdminText(title)}</h3><span class="badge">待处理</span></div><p>${escapeAdminText(detail)}</p>${line('说明', note)}${item.evidencePhoto || item.proof ? '<p class="muted">含图片证据</p>' : ''}${item.type === 'gift' ? line('申请人', item.requestedBy) : ''}${item.type==='credit'?line('申请人',item.applicantName??'员工姓名待核对')+line('联系人',[item.name,item.phone].filter(Boolean).join(' · ')):item.kind==='retail'?'':line('提交人标识', item.submittedByPrincipalId)}${actions}</article>`;
 }
 
 function simpleRows(title, items, render) {
@@ -133,15 +133,15 @@ function decisionEvidence(item) {
       line('房间与商品', `${item.room} · ${item.productNameSnapshot ?? item.product}`) +
       line('赠送数量', item.portions ? item.portions + ' 份' : item.bottles + ' 支') + line('申请人', item.requestedBy) :
     item.type === 'rounding' ?
-      line('房间与差额', `${item.room} · ¥${numberText(item.amount)}`) +
+      line('房间与差额', `${item.kind==='retail'?'零售':item.room} · ¥${numberText(item.amount)}`) +
       line('特殊情况', item.note) :
     item.type === 'credit' ?
-      line('房间与金额', `${item.room} · ¥${numberText(item.amount)}`) +
+      line('房间与金额', `${item.kind==='retail'?'零售':item.room} · ¥${numberText(item.amount)}`) +
       line('顾客姓名', item.name) + line('顾客电话', item.phone) +
       line('审批路径', item.approver) + line('挂账说明', item.note) +
       photoPreview(item.signature, '经办签名') :
     item.type === 'repayment' ?
-      line('房间与金额', `${item.room} · ¥${numberText(item.amount)}`) +
+      line('房间与金额', `${item.kind==='retail'?'零售':item.room} · ¥${numberText(item.amount)}`) +
       line('收款方式', item.method) :
     item.type === 'incidentResolution' ?
       line('房间与异常', `${item.room} · ${item.incidentType}`) +
@@ -150,7 +150,7 @@ function decisionEvidence(item) {
       line('报销金额', `¥${numberText(item.amount)}`) +
       line('报销日期', item.date) + line('付款方式', item.method) +
       photoPreview(item.proof, '费用凭证')+(item.proofAdditional??[]).map(p=>photoPreview(p.url,p.name)).join('');
-  return details + line('提交人标识', item.submittedByPrincipalId);
+  return details + (item.type==='credit'?line('申请人',item.applicantName??'员工姓名待核对'):item.kind==='retail'?'':line('提交人标识', item.submittedByPrincipalId));
 }
 
 export function renderAdminDecisionDialog(item, direction) {

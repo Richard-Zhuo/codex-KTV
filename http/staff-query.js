@@ -1,3 +1,4 @@
+import { outstanding } from '../sales.js';
 import { adjustablePaymentBalance, validateOriginalPayment, cashOutBalance } from '../financial-adjustments.js';
 import { authorizeReviewCommand, createTrustedReviewFacts } from '../ledger/command-policy.js';
 import { BusinessRejection } from '../shared/business-error.js';
@@ -58,9 +59,16 @@ const credit = (value, context, grants) => {
   const creditReviewer = grants.has('credit.approve') &&
     (context.policyAttributeIds ?? []).some(id =>
       ['credit.approval.manager', 'credit.approval.boss'].includes(id));
+  const attributes=context.policyAttributeIds??[];
+  const canDecide=creditReviewer && context.policyAttributesConfigured===true &&
+    Number.isSafeInteger(value.amount) && value.amount>0 &&
+    value.approver===(value.amount>100000?'老板':'店长') &&
+    (attributes.includes('credit.approval.boss') || value.amount<=100000&&attributes.includes('credit.approval.manager')) &&
+    (!own(value, context.principalId)||grants.has('review.self'));
   const allowedDetail = own(value, context.principalId) ||
     creditReviewer || any(grants, ['credit.repay', 'credit.repay.approve']);
   const projected = {
+    canDecide,
     ...pick(value, ['id', 'amount', 'remaining', 'person', 'openedBy',
       'openSource', 'reservedBy', 'reservationSource', 'submittedBy',
       'submittedById', 'submittedByPrincipalId', 'submittedAt', 'due',
@@ -73,7 +81,11 @@ const credit = (value, context, grants) => {
   if (creditReviewer) Object.assign(projected, pick(value, ['signature']));
   return projected;
 };
+function retailUnpaid(value) {
+  try {return outstanding(value);} catch(e) {if(e instanceof BusinessRejection)return null;throw e;}
+}
 const order = (value, context, grants) => ({
+  ...(value.kind==='retail'&&['待审批挂账','已挂账','待收尾款'].includes(value.status)?{unpaidCents:retailUnpaid(value)}:{}),
   ...pick(value, ['id', 'kind', 'room', 'time', 'createdAt', 'businessDate',
     'businessDayRuleVersion', 'businessState', 'deviceWorkflowId', 'openingOperationKey', 'deviceControl', 'businessSession', 'person', 'recordedBy', 'employeeId', 'openedBy',
     'openSource', 'reservedBy', 'reservationSource', 'status', 'packageId',

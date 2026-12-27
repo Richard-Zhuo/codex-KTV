@@ -231,3 +231,13 @@ test('exceptional self rounding rejection needs the review grants but not the ex
   assert.equal(rejection.allowed, true);
   assert.deepEqual(rejection.requiredPolicyAttributes, []);
 });
+
+test('零售挂账额外要求 credit.apply，普通全额零售原权限保持不变',()=>{
+ const base=['retail.sale','staff.record'],payment={creditedEmployeeId:'employee'};
+ assert.equal(authorizeCommand({principal:principal('actor',base),action:'retailSale',payload:payment}).allowed,true);
+ for(const grants of [base,['credit.apply','staff.record'],['retail.sale','credit.apply']]){
+  const policy=authorizeCommand({principal:principal('actor',grants),action:'retailSale',payload:{...payment,credit:{name:'test'},permissions:[...base,'credit.apply']}});
+  assert.equal(policy.allowed,false);assert.deepEqual(policy.requiredPermissions.allOf,[...base,'credit.apply']);
+ }
+ assert.equal(authorizeCommand({principal:principal('actor',[...base,'credit.apply']),action:'retailSale',payload:{...payment,credit:{name:'test'}}}).allowed,true);
+});

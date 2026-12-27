@@ -81,8 +81,13 @@ export function createHttpApi(options) {
           const session = await auth.resolve(req);
           if (url.search) throw new HttpBoundaryError('invalid_input');
           const projected = await sessionReader.withContext(session.credential,
-            async (context, connection) => projectAdminSnapshot(
-              await (options.deviceSnapshot ? options.deviceSnapshot(connection, await store.readInTransaction(connection)) : store.readInTransaction(connection)), context));
+            async (context, connection) => {
+              requireTrustedPermission(context,'backend.view');
+              const head=await (options.deviceSnapshot ? options.deviceSnapshot(connection, await store.readInTransaction(connection)) : store.readInTransaction(connection));
+              const employees=options.employeeStore && context.permissionIds.includes('credit.approve') ?
+                await options.employeeStore.listActiveInTransaction(connection) : [];
+              return projectAdminSnapshot(head,context,{employees});
+            });
           if(options.operationalSnapshot)projected.view.operations=options.operationalSnapshot();
           sendJson(res, 200, projected, { 'X-Request-Id': requestId });
           return true;

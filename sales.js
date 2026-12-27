@@ -159,7 +159,7 @@ function appendSaleRows(state, order, rows, person, operator, employeeId, time, 
 function validatePayments(payments, amount) {
   if (!Number.isSafeInteger(amount) || amount < 0) throw new BusinessRejection('待收金额无效');
   if (amount === 0) { if (Array.isArray(payments) && payments.length) throw new BusinessRejection('本次无需再收款'); return []; }
-  if (!Array.isArray(payments) || !payments.length || payments.some(payment => !PAYMENT_METHODS.includes(payment.method) || !Number.isSafeInteger(payment.amount) || payment.amount <= 0)) throw new BusinessRejection('请填写有效的收款方式和金额');
+  if (!Array.isArray(payments) || !payments.length || payments.some(payment => !payment || !PAYMENT_METHODS.includes(payment.method) || !Number.isSafeInteger(payment.amount) || payment.amount <= 0)) throw new BusinessRejection('请填写有效的收款方式和金额');
   if (payments.reduce((sum, payment) => sum + payment.amount, 0) !== amount) throw new BusinessRejection('各项收款之和必须等于本次待收金额');
   return payments;
 }
@@ -199,15 +199,26 @@ export function submitRetailSale(s, data, person, operator, time, execution = { 
   const rows = prepareSaleRows(s, data, businessSession);
   const amount = rows.reduce((sum, row) => sum + row.amountCents, 0);
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new BusinessRejection('成交金额无效');
-  const payments = validatePayments(data.payments, amount);
+  const creditRequested = data.credit !== undefined;
+  let payments;
+  if (creditRequested) {
+    if (execution.mode === 'trusted') requireTrustedPermission(execution.context, 'credit.apply');
+    else need(s, [], 'credit.apply');
+    if (!data.credit || typeof data.credit !== 'object' || Array.isArray(data.credit) ||
+        !Array.isArray(data.payments)) throw new BusinessRejection('请填写挂账信息及实际收款');
+    const received = data.payments.reduce((sum,payment)=>sum+(payment?.amount??NaN),0);
+    if (!Number.isSafeInteger(received) || received < 0 || received >= amount) throw new BusinessRejection('挂账只允许未收余款，本次实收必须小于商品合计');
+    payments = validatePayments(data.payments, received);
+  } else payments = validatePayments(data.payments, amount);
   const id = `D${++s.serial}`;
-  const retailOrder = { id, kind: 'retail', room: null, time, createdAt: time, ...businessDay, businessSession, paidAt: time, closedAt: time, person, recordedBy: operator, employeeId: identity.employeeId, ...identity.attribution, status: '已结账', packageId: null, packageNameSnapshot: null, packagePriceCents: 0, packageBaseCents: 0, packageGiftValueCents: 0, base: 0, gift: 0, drinks: [], resolvedComponents: [], extras: [], sales: [], otherCharges: [], bonusGifts: [], giftRequests: [], payments: [], rounding: 0, roundingType: '', roundingNote: '', roundingReview: null, credit: null, exchanges: [] };
+  const retailOrder = { id, kind: 'retail', room: null, time, createdAt: time, ...businessDay, businessSession, ...(!creditRequested?{paidAt:time,closedAt:time}:payments.length?{paidAt:time}:{}), person, recordedBy: operator, employeeId: identity.employeeId, ...identity.attribution, status: '已结账', packageId: null, packageNameSnapshot: null, packagePriceCents: 0, packageBaseCents: 0, packageGiftValueCents: 0, base: 0, gift: 0, drinks: [], resolvedComponents: [], extras: [], sales: [], otherCharges: [], bonusGifts: [], giftRequests: [], payments: [], rounding: 0, roundingType: '', roundingNote: '', roundingReview: null, credit: null, exchanges: [] };
   s.orders.push(retailOrder);
   appendSaleRows(s, retailOrder, rows, person, operator, identity.employeeId, time, '零售销售', identity.attribution, execution);
   if (execution.mode === 'trusted') {
     const records = appendPaymentRecords(s, retailOrder, payments, 'retail', { context: execution.context, person: operator, time });
     for (const record of records) record.actualActorPrincipalId = execution.context.principalId;
   } else retailOrder.payments.push(...payments.map(payment => ({ ...payment, chargeId: 'retail', time, person: operator })));
+  if (creditRequested) applyCredit(s, retailOrder, data.credit, person, time, execution);
 }
 // The trusted server command creates new facts; demo and historical records stay untouched.
 function paymentExecution(state, permission, person, time, execution) {
@@ -392,7 +403,7 @@ export function decideCredit(s, order, action, person, time, authorizeReviewer, 
   order.credit.decisionBy = person;
   order.credit.selfReviewAuthorized = selfReview;
   order.credit.decisionStatus = action === 'approve' ? '已批准' : '已驳回';
-  order.status = action === 'approve' ? '已挂账' : '营业中';
+  order.status = action === 'approve' ? '已挂账' : order.kind === 'retail' ? '待收尾款' : '营业中';
   // 驳回保留原申请和决定；原房间可能已有新客，不重新占房。
   if (action === 'reject') {
     order.creditHistory ??= [];
@@ -453,7 +464,7 @@ export function decideRepayment(s, order, action, data, person, time, authorizeR
       order.payments.push(payment);
     }
     order.credit.repayments.push(payment); order.credit.remaining = remaining - request.amount;
-    if (!order.credit.remaining) order.status = '已回款';
+    if (!order.credit.remaining) { order.status = '已回款'; if(order.kind==='retail') order.closedAt=time; }
   }
   request.status = action === 'approveRepayment' ? '已批准' : '已驳回'; request.decidedBy = person; request.decidedAt = time; request.decisionNote = decisionNote; request.selfReviewAuthorized = selfReview;
   if (context) request.decidedByPrincipalId = context.principalId;

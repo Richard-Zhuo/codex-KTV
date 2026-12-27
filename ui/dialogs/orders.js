@@ -7,7 +7,7 @@ import { showOpeningProgress } from '../opening-progress.js';
 
 import { allowedPermission, btn, canReviewSubmission, ctx, currentUser, date, employeeOptions, esc, options, pendingReservations, product, reviewPermissionHint } from '../context.js';
 import { openDialog, toast } from '../shell.js';
-import { bindPaymentSummary, bindSaleForm, paymentFields, saleItemRow, salePriceExplanation, stepper } from '../forms.js';
+import { bindPaymentSummary, bindSaleForm, creditApplicantFields, bindCreditSignature, paymentFields, saleItemRow, salePriceExplanation, stepper } from '../forms.js';
 import { extraLabels, reservationListMarkup } from '../pages/rooms.js';
 import { OTHER_CHARGE_CATEGORIES, bonusAllowance } from '../../rules.js';
 import { canExchange, quote } from '../../rooms.js';
@@ -133,7 +133,14 @@ export function checkoutChargeMarkup(o,catalog) {
   }).join('');
 }
 function checkout(id) {
-  const o=ctx.state.orders.find(o=>o.id===id), due=outstanding(o), received=total(o)-due;
+  const o=ctx.state.orders.find(o=>o.id===id);
+  if(o?.kind==='retail'){
+    const due=ctx.formal?o.unpaidCents:outstanding(o);
+    if(o.status!=='待收尾款'||!Number.isSafeInteger(due)||due<=0||!allowedPermission('payment.settle'))throw Error('当前零售账单不可补收尾款');
+    openDialog('零售 · 补收尾款',`<div class="quote"><span>未付尾款</span><strong>${money(due)}</strong></div>${paymentFields(due)}`,'确认全额收清','pay',{order:id});
+    bindPaymentSummary(due);return;
+  }
+  const due=outstanding(o), received=total(o)-due;
   const pending=checkoutChargeMarkup(o,ctx.state.catalog);
   const canReceive=allowedPermission('payment.settle');
   const payment=due?(canReceive?paymentFields(due,true):'<p class="notice">当前身份可申请挂账；实际收款结账请切换有收银员或老板权限的身份。</p>'):'<p class="notice">费用已经通过“收钱”登记完毕。确认结账后，房间转为待清洁。</p>';
@@ -143,14 +150,13 @@ function checkout(id) {
 }
 
 function creditDialog(id) {
-  const o=ctx.state.orders.find(o=>o.id===id), amount=outstanding(o);
-  if (!amount) { toast('本单已经收清，无需挂账'); return; }
-  openDialog('申请挂账',`<p>挂账 ${money(amount)} · 交给${amount>100000?'老板':'店长'}审批</p><div class="notice">开单：${esc(o.openedBy || o.person || '未记录')}<br>开房渠道：${esc(o.openSource || '线下')}<br>${o.reservedBy?`预订：${esc(o.reservedBy)}（${esc(o.reservationSource || '方式未记录')}）`:'本单没有预订记录'}</div><p class="muted">手机号或顾客姓名至少填写一个。</p><label>客人手机号（选填）<input name="phone" type="tel" inputmode="tel" pattern="1[0-9]{10}" maxlength="11"></label><label>顾客姓名（选填）<input name="name" maxlength="30"></label><label>挂账备注<textarea name="note" maxlength="200" required placeholder="例如：王生宴请，承诺明晚结清"></textarea></label><p>挂账经办：<b>${currentUser().name}</b>（不可改选）</p><label>经办员工本人手写签字<canvas id="signature" width="600" height="220" aria-label="手写签名区域"></canvas></label>${btn('重新签字','clearSignature','','quiet')}<p class="muted">签字提交起算24小时。申请后锁定结账，房间释放为待清洁；审批通过前不计实收。</p>`,'签字完成，提交审批','credit',{order:id});
-  const canvas=document.querySelector('#signature'), ctx2d=canvas.getContext('2d'); ctx2d.lineWidth=4; ctx2d.lineCap='round'; ctx2d.strokeStyle='#183c32'; let down=false;
-  const pos=e=> { const r=canvas.getBoundingClientRect(); return [(e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height]; };
-  canvas.addEventListener('pointerdown',e=>{ down=true; canvas.setPointerCapture(e.pointerId); ctx2d.beginPath(); ctx2d.moveTo(...pos(e)); });
-  canvas.addEventListener('pointermove',e=>{ if(down){ctx2d.lineTo(...pos(e));ctx2d.stroke();canvas.dataset.signed='yes';} });
-  canvas.addEventListener('pointerup',()=>down=false); canvas.addEventListener('pointercancel',()=>down=false);
+  const o=ctx.state.orders.find(o=>o.id===id);
+  if(!o||!allowedPermission('credit.apply')||o.kind==='retail'&&o.status!=='待收尾款')throw Error('当前账单不可申请挂账');
+  const amount=o.kind==='retail'&&ctx.formal?o.unpaidCents:outstanding(o);
+  if (!Number.isSafeInteger(amount)) { toast('本单无可确认的未付金额'); return; }
+  if (amount<=0) { toast('本单已经收清，无需挂账'); return; }
+  openDialog('申请挂账',`<p>挂账 ${money(amount)} · 交给${amount>100000?'老板':'店长'}审批</p><div class="notice">开单：${esc(o.openedBy || o.person || '未记录')}<br>开房渠道：${esc(o.openSource || '线下')}<br>${o.reservedBy?`预订：${esc(o.reservedBy)}（${esc(o.reservationSource || '方式未记录')}）`:'本单没有预订记录'}</div>${creditApplicantFields()}<p class="muted">签字提交起算24小时。申请后锁定结账，${o.kind==='retail'?'未付款不计实收。':'房间释放为待清洁；审批通过前不计实收。'}</p>`,'签字完成，提交审批','credit',{order:id});
+  bindCreditSignature();
 }
 
 export {

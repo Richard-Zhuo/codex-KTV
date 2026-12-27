@@ -1,12 +1,13 @@
 import { AuthorizationDenied, PERMISSION_IDS, assertTrustedExecutionContext } from '../shared/identity.js';
 import { POLICY_ATTRIBUTE_IDS, authorizeReviewCommand, createTrustedPrincipal, createTrustedReviewFacts } from '../ledger/command-policy.js';
 
+const displayName = value => typeof value==='string' && value.trim() && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value : '员工姓名待核对';
 const rows = value => Array.isArray(value) ? value : [];
 const pick = (value, fields) => Object.fromEntries(fields
   .filter(field => value?.[field] !== undefined)
   .map(field => [field, value[field]]));
 
-export function projectAdminSnapshot(head, context) {
+export function projectAdminSnapshot(head, context, {employees=[]}={}) {
   assertTrustedExecutionContext(context);
   const grants = new Set(context.permissionIds);
   if (!grants.has('backend.view')) throw new AuthorizationDenied('missing-backend-view');
@@ -134,14 +135,15 @@ export function projectAdminSnapshot(head, context) {
   add('credit.approve', 'credit',
     state.orders.filter(order => order.status === '待审批挂账' &&
       creditRoute(order.credit)),
-    order => ({ orderId: order.id, room: order.room,
+    order => ({ orderId: order.id, room: order.room, kind:order.kind,
+      applicantName: displayName(employees.find(e=>e.principalId===order.credit.submittedByPrincipalId)?.displayName ?? order.credit.person),
       ...pick(order.credit, ['amount', 'approver', 'name', 'phone', 'note',
         'signature', 'submittedByPrincipalId', 'submittedAt']) }));
   add('credit.repay.approve', 'repayment',
     state.orders.flatMap(order => rows(order.credit?.repaymentRequests)
       .filter(item => item.status === '待审核')
       .map(item => ({ order, item }))),
-    ({ order, item }) => ({ orderId: order.id, room: order.room,
+    ({ order, item }) => ({ orderId: order.id, room: order.room, kind:order.kind,
       ...pick(item, ['id', 'amount', 'method', 'submittedByPrincipalId',
         'submittedAt']) }));
   add('incident.resolve.approve', 'incidentResolution',

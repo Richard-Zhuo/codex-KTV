@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialState, transact } from '../rules.js';
-import { submitSale, submitRetailSale, total } from '../sales.js';
+import { submitSale, submitRetailSale, total, outstanding } from '../sales.js';
 import { revalidateSessionInTransaction } from '../auth/session-revalidation.js';
 import { createTransactionBoundEmployeeResolver } from '../employees/employee-resolver.js';
 import { AuthorizationDenied } from '../shared/identity.js';
@@ -19,15 +19,15 @@ function fixture(action,{seedState=seedTrustedSalesState,permissions=action==='s
   state.orders=[{id:'history',kind:'retail',room:null,sales:[{productNameSnapshot:'unknown historical',pricePerSaleUnitCents:null}],payments:[]}];
   seedState(state);setup(state);
   const memory=createMemoryLedgerStore(state,{ledgerId:'sales-unit'}),digest=Buffer.alloc(32,11),events=[];
-  const auth={id:'synthetic-actual-actor',permissions,enabled:true,revoked:false,version:1,sessionVersion:1,
+  const auth={id:'synthetic-actual-actor',permissions,attributes:[],enabled:true,revoked:false,version:1,sessionVersion:1,
     idle:'2099-01-01T00:00:00.000000Z',absolute:'2099-01-02T00:00:00.000000Z'};
   const employees=new Map([[employeeId,{employeeId,displayName:'Synthetic Same Name',enabled:true}],
     [secondId,{employeeId:secondId,displayName:'Synthetic Same Name',enabled:true}]]);
   const port={locateSessionByDigest:async()=>({principalId:auth.id,sessionId:'synthetic-session'}),
-    lockAccount:async()=>{events.push('account');return {principalId:auth.id,enabled:auth.enabled,credentialVersion: auth.version, policyAttributesConfigured: false};},
+    lockAccount:async()=>{events.push('account');return {principalId:auth.id,enabled:auth.enabled,credentialVersion: auth.version, policyAttributesConfigured: auth.attributes.length>0};},
     lockSessionById:async()=>{events.push('session');return {principalId:auth.id,sessionId:'synthetic-session',tokenDigest:digest,
       revoked:auth.revoked,credentialVersion:auth.sessionVersion,idleExpiresAt:auth.idle,absoluteExpiresAt:auth.absolute};},
-    listGrants:async()=>{events.push('grants');return auth.permissions;},listPolicyAttributes:async()=>[],readDbNow:async()=>{events.push('db-now');return clock;}};
+    listGrants:async()=>{events.push('grants');return auth.permissions;},listPolicyAttributes:async()=>auth.attributes,readDbNow:async()=>{events.push('db-now');return clock;}};
   let context,executions=0,hasResolver=resolver,failure=null;
   const store={ledgerId:memory.ledgerId,runAtomic:work=>memory.runAtomic(tx=>{
     events.push('head');const lookup=tx.findOperationResult;
@@ -284,4 +284,103 @@ test('fixed-price SQL sales fixture preserves declared payments in DAY/NIGHT/CLO
  assert.equal((await f.app.execute(request,f.credential)).status,'committed');
  const order=soldOrder((await f.memory.read()).state,'retailSale');
  assert.equal(total(order),6300);assert.equal(order.sales[0].priceCategorySnapshot,'OTHER');
+});
+
+const creditFields={name:'测试顾客',phone:'',note:'测试欠款',signature:'data:image/png;base64,'+'A'.repeat(120)};
+const retailCreditGrants=['retail.sale','staff.record','credit.apply'];
+const creditFixture=(options={})=>fixture('retailSale',{permissions:retailCreditGrants,
+  seedState:s=>{s.orders=[];s.inventory.water.count=1000;},...options});
+const creditSale=(key='sale',revision=0,changes={})=>salesCommand('retailSale',employeeId,key,revision,{
+  items:[{product:'water',spec:'single',count:10}],payments:[],credit:creditFields,...changes});
+const changeActor=(f,id,permissions,attributes=[])=>Object.assign(f.auth,{id,permissions,attributes});
+const execute=(f,action,key,revision,payload)=>f.app.execute({action,operationKey:key,expectedRevision:revision,payload},f.credential);
+
+test('独立零售零元及部分实收挂账：实际扣库、真实付款、可信申请人、原子重放',async()=>{
+ for(const [payments,fields] of [[[],creditFields],[[{method:'微信',amount:500}],{...creditFields,name:'',phone:'13800000000'}]]){
+  const f=creditFixture({clock:'2026-10-04T22:08:00.000000Z'}),cmd=creditSale('new',0,{payments,credit:{...fields,submittedByPrincipalId:'forged',amount:1}});
+  const result=await f.app.execute(cmd,f.credential);assert.equal(result.status,'committed');
+  const h=await f.memory.read(),o=h.state.orders[0],received=payments.reduce((n,p)=>n+p.amount,0);
+  assert.equal(o.kind,'retail');assert.equal(o.room,null);assert.equal(o.businessDate,'2026-10-05');assert.equal(total(o),2000);
+  assert.equal(o.status,'待审批挂账');assert.equal(o.credit.amount,2000-received);assert.equal(o.credit.remaining,2000-received);assert.equal(outstanding(o),2000-received);
+  assert.equal(o.credit.submittedByPrincipalId,f.auth.id);assert.equal(o.credit.approver,'店长');
+  assert.equal(o.payments.length,payments.length);assert.equal(o.closedAt,undefined);
+  assert.equal(h.state.inventory.water.count,990);assert.equal(h.state.ledger.length,1);assert.deepEqual(h.state.rooms,f.state.rooms);
+  assert.deepEqual(await f.app.execute(cmd,f.credential),result);assert.deepEqual((await f.memory.read()).state,h.state);
+ }
+});
+
+test('零售挂账缺任一权限及伪造权限拒绝，非法联系人/签字/付款、未建账和库存不足原子失败',async()=>{
+ for(const permissions of [['retail.sale','staff.record'],['staff.record','credit.apply'],['retail.sale','credit.apply']]){
+  const f=creditFixture({permissions});await assert.rejects(f.app.execute(creditSale('deny',0,{permissions:retailCreditGrants}),f.credential),denied);await noEffects(f);
+ }
+ const cases=[
+  {credit:{...creditFields,name:'',phone:''}},{credit:{...creditFields,phone:'123'}},{credit:{...creditFields,note:'  '}},{credit:{...creditFields,signature:''}},
+  {credit:null},{payments:null},{payments:[{method:'现金',amount:2000}]},{payments:[{method:'现金',amount:2001}]},{payments:[{method:'现金',amount:-1}]},{payments:[{method:'伪造',amount:100}]},
+  {payments:[{method:'现金',amount:10},{method:'现金',amount:-10}]}
+ ];
+ for(const data of cases){const f=creditFixture(),result=await f.app.execute(creditSale('invalid',0,data),f.credential);assert.equal(result.status,'business-rejected',JSON.stringify(data));const h=await f.memory.read();assert.deepEqual(h.state,f.state);assert.equal(h.revision,0);assert.equal(h.audit.length,0);}
+ for(const count of [null,9]){const f=creditFixture({setup:s=>{s.inventory.water.count=100;s.inventory.bw.count=count;}});const r=await f.app.execute(creditSale('multi',0,{items:[{product:'water',spec:'single',count:10},{product:'bw',spec:'dozen',count:1}]}),f.credential);assert.equal(r.status,'business-rejected');assert.deepEqual((await f.memory.read()).state,f.state);}
+});
+
+test('零售挂账按未收金额分级，1000元店长可批、超额仅老板，缺自审/审批权限拒绝',async()=>{
+ for(const [count,paid,tier] of [[500,0,'店长'],[501,200,'店长'],[501,0,'老板']]){
+  const f=creditFixture();assert.equal((await f.app.execute(creditSale('new',0,{items:[{product:'water',spec:'single',count}],payments:paid?[{method:'微信',amount:paid}]:[]}),f.credential)).status,'committed');
+  const h=await f.memory.read(),o=h.state.orders[0];assert.equal(o.credit.approver,tier);
+  changeActor(f,f.auth.id,['credit.approve'],['credit.approval.boss']);await assert.rejects(execute(f,'approve','self',1,{order:o.id}),denied);
+  changeActor(f,'reviewer',[],['credit.approval.boss']);await assert.rejects(execute(f,'approve','none',1,{order:o.id}),denied);
+  changeActor(f,'reviewer',['credit.approve'],['credit.approval.manager']);
+  if(tier==='老板'){await assert.rejects(execute(f,'approve','manager',1,{order:o.id}),denied);changeActor(f,'reviewer',['credit.approve'],['credit.approval.boss']);}
+  assert.deepEqual((await f.memory.read()).state,h.state);
+  assert.equal((await execute(f,'approve','approve',1,{order:o.id})).status,'committed');assert.equal((await f.memory.read()).state.orders[0].status,'已挂账');
+ }
+ const f=creditFixture();await f.app.execute(creditSale(),f.credential);const o=(await f.memory.read()).state.orders[0];
+ changeActor(f,f.auth.id,['credit.approve','review.self'],['credit.approval.manager']);assert.equal((await execute(f,'approve','self',1,{order:o.id})).status,'committed');
+ assert.equal((await f.memory.read()).state.orders[0].credit.selfReviewAuthorized,true);
+});
+
+test('零售挂账驳回保留库存及实收，只能精确补收尾款或重提挂账',async()=>{
+ for(const reapply of [false,true]){
+  const f=creditFixture();await f.app.execute(creditSale('new',0,{payments:[{method:'微信',amount:500}]}),f.credential);
+  const before=(await f.memory.read()).state,o=before.orders[0];
+  changeActor(f,'reviewer',['credit.approve'],['credit.approval.manager']);assert.equal((await execute(f,'reject','reject',1,{order:o.id})).status,'committed');
+  const rejected=(await f.memory.read()).state,r=rejected.orders[0];assert.equal(r.status,'待收尾款');assert.equal(r.credit,null);assert.equal(r.creditHistory[0].decisionStatus,'已驳回');
+  assert.equal(outstanding(r),1500);assert.deepEqual(r.payments,o.payments);assert.deepEqual(rejected.ledger,before.ledger);assert.deepEqual(rejected.inventory,before.inventory);
+  changeActor(f,'cashier',['credit.apply','payment.settle','payment.collect','staff.record','order.sale']);
+  for(const [action,payload] of [['settle',{payments:[{method:'微信',amount:100}]}],['collect',{charge:'retail',payments:[{method:'微信',amount:1500}]}],['pay',{payments:[{method:'微信',amount:1499}]}],['sale',{creditedEmployeeId:employeeId,items:[{product:'water',spec:'single',count:1}]}]]){
+   const result=await execute(f,action,'bad-'+action,2,{order:o.id,...payload});assert.equal(result.status,'business-rejected');assert.deepEqual((await f.memory.read()).state,rejected);
+  }
+  changeActor(f,'cashier',[]);await assert.rejects(execute(f,reapply?'credit':'pay','no-grant',2,{order:o.id,...creditFields,payments:[{method:'微信',amount:1500}]}),denied);
+  changeActor(f,'cashier',['credit.apply','payment.settle']);
+  const result=await execute(f,reapply?'credit':'pay','finish',2,{order:o.id,...(reapply?creditFields:{payments:[{method:'微信',amount:1500}]})});assert.equal(result.status,'committed');
+  const end=(await f.memory.read()).state,e=end.orders[0];assert.deepEqual(end.inventory,before.inventory);assert.deepEqual(end.ledger,before.ledger);assert.equal(e.creditHistory.length,1);
+  assert.equal(e.status,reapply?'待审批挂账':'已结账');assert.equal(outstanding(e),reapply?1500:0);
+  assert.equal(e.credit?.amount,reapply?1500:undefined);
+ }
+});
+
+test('真实零售挂账→批准→跨06点回款审批→正式报表与三表导出金额勾稽',async()=>{
+ const {projectFinancialReport}=await import('../http/query.js');
+ const {buildReportSheets,createReportXlsx}=await import('../ui/report-export.js');
+ const f=creditFixture({clock:'2026-10-04T21:58:00.000000Z',permissions:[...retailCreditGrants,'report.view']});
+ await f.app.execute(creditSale('new',0,{payments:[{method:'现金',amount:500}]}),f.credential);
+ const o=(await f.memory.read()).state.orders[0];
+ const query={fromBusinessDate:'2026-10-04',toBusinessDate:'2026-10-06',paymentInterval:{from:'2026-10-03T22:00:00Z',to:'2026-10-05T22:00:00Z'}};
+ const report=async()=>{const h=await f.memory.read();return projectFinancialReport(h,f.context(),query).report;};
+ // The pending application is already a real sale but only the received cash is counted.
+ let pending=await report();assert.equal(pending.complete,true);assert.equal(pending.totals.total,2000);assert.equal(pending.exportDetails.orders[0].unpaidCents,1500);assert.equal(pending.financialFlows.netReceiptsChangeCents,500);
+ changeActor(f,'reviewer',['credit.approve','report.view'],['credit.approval.manager']);
+ await execute(f,'approve','approve',1,{order:o.id});
+ let r=await report();assert.equal(r.complete,true);assert.equal(r.totals.total,2000);assert.equal(r.exportDetails.orders[0].unpaidCents,1500);
+ let [detail,daily]=buildReportSheets(r);assert.equal(detail.rows[1][1],'零售');assert.equal(detail.rows[1].at(-1),'¥5 现金；¥15 未付');assert.equal(daily.rows[1].at(-1),'零售房 ¥5 现金；零售房 ¥15 未付');
+ assert.match(new TextDecoder().decode(createReportXlsx(r)),/零售房 ¥5 现金；零售房 ¥15 未付/);
+ f.setClock('2026-10-04T22:01:00.000000Z');changeActor(f,'cashier',['credit.repay','report.view']);
+ await execute(f,'repay','repay',2,{order:o.id,amount:1500,method:'微信'});
+ let h=await f.memory.read();assert.equal(h.state.orders[0].payments.length,1);const request=h.state.orders[0].credit.repaymentRequests[0];
+ r=await report();assert.equal(r.financialFlows.netReceiptsChangeCents,500);
+ changeActor(f,'cashier',['credit.repay.approve']);await assert.rejects(execute(f,'approveRepayment','self',3,{order:o.id,request:request.id}),denied);
+ f.setClock('2026-10-04T22:02:00.000000Z');changeActor(f,'reviewer',['credit.repay.approve','report.view']);
+ assert.equal((await execute(f,'approveRepayment','repay-approve',3,{order:o.id,request:request.id})).status,'committed');
+ h=await f.memory.read();const end=h.state.orders[0];assert.equal(end.status,'已回款');assert.equal(end.businessDate,'2026-10-04');assert.equal(end.credit.remaining,0);assert.equal(outstanding(end),0);assert.equal(end.payments.length,2);assert.equal(end.payments[1].chargeId,'credit-repayment');
+ r=await report();assert.equal(r.totals.total,2000);assert.equal(r.exportDetails.orders[0].unpaidCents,0);
+ [detail,daily]=buildReportSheets(r);assert.equal(detail.rows[1].at(-1),'¥5 现金');assert.equal(daily.rows[1][6],5);assert.equal(daily.rows[2][6],15);assert.equal(daily.rows[1].at(-1),'零售房 ¥5 现金');assert.equal(daily.rows[2].at(-1),'');
 });
